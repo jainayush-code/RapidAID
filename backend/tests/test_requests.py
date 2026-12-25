@@ -5,24 +5,16 @@ from collections.abc import Iterator
 import pytest
 from fastapi.testclient import TestClient
 
-from app.core.config import Settings
+from app.core.config import get_settings
 from app.core.logging import JsonFormatter, trace_id
 from app.main import create_app
 
-# Nothing listens on port 1, so both services look down.
-UNREACHABLE = Settings.model_validate(
-    {
-        "environment": "test",
-        "database_url": "postgresql+asyncpg://u:p@127.0.0.1:1/db",
-        "redis_url": "redis://127.0.0.1:1",
-    }
-)
 GIVEN = "0123456789abcdef0123456789abcdef"
 
 
 @pytest.fixture
 def client() -> Iterator[TestClient]:
-    app = create_app(UNREACHABLE)
+    app = create_app(get_settings())  # its addresses lead nowhere, so both look down
 
     @app.get("/crash")
     async def crash() -> None:

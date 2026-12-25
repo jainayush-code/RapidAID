@@ -6,6 +6,7 @@ from fastapi.responses import JSONResponse
 from starlette.exceptions import HTTPException
 
 from app.core.logging import trace_id
+from app.incidents.domain import MoveNotAllowed
 
 CODES = {
     400: "bad_request",
@@ -39,6 +40,11 @@ async def on_invalid_input(_: Request, error: Exception) -> JSONResponse:
     return error_response(422, "invalid_input", f"Check these fields: {fields}")
 
 
+async def on_move_not_allowed(_: Request, error: Exception) -> JSONResponse:
+    return error_response(409, "move_not_allowed", str(error))
+
+
 def add_error_handlers(app: FastAPI) -> None:
+    app.add_exception_handler(MoveNotAllowed, on_move_not_allowed)
     app.add_exception_handler(HTTPException, on_http_error)
     app.add_exception_handler(RequestValidationError, on_invalid_input)

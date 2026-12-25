@@ -1,15 +1,21 @@
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI
+from fastapi import APIRouter, FastAPI
 from redis.asyncio import Redis
-from sqlalchemy.ext.asyncio import create_async_engine
+from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
+from app import admin
 from app.core import health
 from app.core.config import Settings, get_settings
 from app.core.errors import add_error_handlers
+from app.core.limits import RateLimiter
 from app.core.logging import configure_logging
 from app.core.middleware import RequestContextMiddleware
+from app.fleet import api as fleet
+from app.hospitals import api as hospitals
+from app.identity import api as identity
+from app.incidents import api as incidents
 
 
 def create_app(settings: Settings | None = None) -> FastAPI:
@@ -20,7 +26,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         configure_logging(config.log_level)
         app.state.settings = config
         app.state.engine = create_async_engine(str(config.database_url), pool_pre_ping=True)
+        app.state.sessions = async_sessionmaker(app.state.engine, expire_on_commit=False)
         app.state.redis = Redis.from_url(str(config.redis_url))
+        app.state.limiter = RateLimiter(app.state.redis)
         yield
         await app.state.redis.aclose()
         await app.state.engine.dispose()
@@ -29,4 +37,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.add_middleware(RequestContextMiddleware)
     add_error_handlers(app)
     app.include_router(health.router)
+    v1 = APIRouter(prefix="/api/v1")
+    for module in (identity, incidents, fleet, hospitals, admin):
+        v1.include_router(module.router)
+    app.include_router(v1)
     return app

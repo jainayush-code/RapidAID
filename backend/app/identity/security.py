@@ -1,0 +1,88 @@
+"""Passwords, access tokens and the role checks used by every route."""
+
+import asyncio
+import hashlib
+from collections.abc import Callable, Coroutine
+from datetime import UTC, datetime, timedelta
+from typing import Annotated, Any
+
+import jwt
+from argon2 import PasswordHasher
+from argon2.exceptions import VerificationError
+from fastapi import Depends, HTTPException, Request
+from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
+
+from app.core.config import Settings
+from app.core.db import Db
+from app.identity.domain import Role
+from app.identity.models import User
+
+ACCESS_LIFETIME = timedelta(minutes=15)
+hasher = PasswordHasher()
+# Checked when the email is unknown, so the reply takes as long as a wrong password.
+UNKNOWN_USER_HASH = hasher.hash("no account has this password")
+bearer = HTTPBearer(auto_error=False)
+
+
+async def hash_password(password: str) -> str:
+    # Hashing is slow on purpose; a thread keeps other requests moving.
+    return await asyncio.to_thread(hasher.hash, password)
+
+
+async def password_matches(password_hash: str, password: str) -> bool:
+    try:
+        return await asyncio.to_thread(hasher.verify, password_hash, password)
+    except VerificationError:
+        return False
+
+
+def hash_token(token: str) -> str:
+    return hashlib.sha256(token.encode()).hexdigest()
+
+
+def create_access_token(user_id: int, settings: Settings) -> str:
+    claims = {"sub": str(user_id), "exp": datetime.now(UTC) + ACCESS_LIFETIME}
+    return jwt.encode(claims, settings.jwt_secret.get_secret_value(), algorithm="HS256")
+
+
+async def current_user(
+    request: Request,
+    session: Db,
+    credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(bearer)],
+) -> User:
+    refused = HTTPException(401, "Sign in first", headers={"WWW-Authenticate": "Bearer"})
+    if credentials is None:
+        raise refused
+    secret = request.app.state.settings.jwt_secret.get_secret_value()
+    try:
+        claims = jwt.decode(
+            credentials.credentials,
+            secret,
+            algorithms=["HS256"],
+            options={"require": ["sub", "exp"]},
+        )
+    except jwt.InvalidTokenError:
+        raise refused from None
+    # Read from the database every time, so a role change applies at once.
+    user = await session.get(User, int(claims["sub"]))
+    if user is None:
+        raise refused
+    return user
+
+
+CurrentUser = Annotated[User, Depends(current_user)]
+
+
+def allow(*roles: Role) -> Callable[[User], Coroutine[Any, Any, User]]:
+    async def check(user: CurrentUser) -> User:
+        if user.role not in roles:
+            raise HTTPException(403, "Your role cannot do this")
+        return user
+
+    return check
+
+
+Caller = Annotated[User, Depends(allow(Role.CALLER, Role.DISPATCHER))]
+Driver = Annotated[User, Depends(allow(Role.DRIVER))]
+Dispatcher = Annotated[User, Depends(allow(Role.DISPATCHER))]
+Admin = Annotated[User, Depends(allow(Role.ADMIN))]

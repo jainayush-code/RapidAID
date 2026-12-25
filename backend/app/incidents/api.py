@@ -1,0 +1,136 @@
+from datetime import datetime
+from typing import Annotated
+
+from fastapi import APIRouter, Header, HTTPException, Query, Request
+from pydantic import BaseModel, Field
+
+from app.audit.models import record
+from app.core.crypto import digest
+from app.core.db import Db
+from app.hospitals.domain import BedType
+from app.identity.domain import Role
+from app.identity.security import Caller, CurrentUser
+from app.incidents import repository, service
+from app.incidents.domain import Answer, Kind, TripStatus, bed_needed, triage
+from app.incidents.models import Incident
+
+router = APIRouter(prefix="/incidents", tags=["incidents"])
+SOS_PER_MINUTE = 5
+
+
+class Sos(BaseModel):
+    latitude: float = Field(ge=-90, le=90)
+    longitude: float = Field(ge=-180, le=180)
+    awake: Answer
+    breathing: Answer
+    bleeding: Answer
+    kind: Kind
+    note: str | None = Field(default=None, max_length=500)
+
+
+class IncidentOut(BaseModel):
+    id: int
+    status: TripStatus
+    severity: int
+    bed_type: BedType
+    latitude: float
+    longitude: float
+    created_at: datetime
+    unit: str | None
+    hospital: str | None
+
+
+class IncidentPage(BaseModel):
+    items: list[IncidentOut]
+    next_cursor: int | None
+
+
+class NoteOut(BaseModel):
+    note: str | None
+
+
+def show(trip: repository.TripView) -> IncidentOut:
+    fields = {
+        name: getattr(trip.incident, name)
+        for name in IncidentOut.model_fields.keys() - {"unit", "hospital"}
+    }
+    return IncidentOut(**fields, unit=trip.unit, hospital=trip.hospital)
+
+
+async def find(session: Db, user: CurrentUser, incident_id: int) -> repository.TripView:
+    found = await repository.trips(
+        session, Incident.id == incident_id, repository.visible_to(user), limit=1
+    )
+    if not found:
+        # The same answer for "missing" and "not yours", so IDs cannot be probed.
+        raise HTTPException(404, "Incident not found")
+    return found[0]
+
+
+@router.post("", status_code=202)
+async def send_sos(
+    body: Sos,
+    request: Request,
+    user: Caller,
+    session: Db,
+    idempotency_key: Annotated[str, Header(min_length=16, max_length=100)],
+) -> IncidentOut:
+    """Saves the request and returns at once. A worker finds the ambulance."""
+    # A retry must always succeed, so only a new key counts towards the limit.
+    is_new = await repository.by_key(session, user.id, idempotency_key) is None
+    if is_new and user.role == Role.CALLER:
+        limiter = request.app.state.limiter
+        if not await limiter.allow(f"sos:{user.id}", SOS_PER_MINUTE, 60, fail_open=True):
+            raise HTTPException(429, "Too many requests", headers={"Retry-After": "60"})
+    severity = triage(body.awake, body.breathing, body.bleeding, body.kind)
+    try:
+        incident = await service.save_sos(
+            session,
+            caller_id=user.id,
+            key=idempotency_key,
+            request_digest=digest(body.model_dump_json()),
+            severity=severity,
+            bed_type=bed_needed(severity, body.bleeding, body.kind),
+            latitude=body.latitude,
+            longitude=body.longitude,
+            note=body.note,
+        )
+    except service.KeyReused:
+        raise HTTPException(409, "This key was already used for a different request") from None
+    return show(await find(session, user, incident.id))
+
+
+@router.get("")
+async def list_incidents(
+    user: Caller,
+    session: Db,
+    before: int | None = None,
+    limit: Annotated[int, Query(ge=1, le=100)] = 50,
+) -> IncidentPage:
+    older = [Incident.id < before] if before is not None else []
+    found = await repository.trips(session, repository.visible_to(user), *older, limit=limit + 1)
+    page = [show(trip) for trip in found[:limit]]
+    return IncidentPage(items=page, next_cursor=page[-1].id if len(found) > limit else None)
+
+
+@router.get("/{incident_id}")
+async def get_incident(incident_id: int, user: Caller, session: Db) -> IncidentOut:
+    return show(await find(session, user, incident_id))
+
+
+@router.post("/{incident_id}/cancel")
+async def cancel(incident_id: int, user: Caller, session: Db) -> IncidentOut:
+    await find(session, user, incident_id)
+    await service.cancel(session, incident_id, user)
+    return show(await find(session, user, incident_id))
+
+
+@router.get("/{incident_id}/note")
+async def read_note(incident_id: int, user: CurrentUser, session: Db) -> NoteOut:
+    incident = await session.get(Incident, incident_id)
+    if incident is None or not await repository.may_read_note(session, user, incident):
+        raise HTTPException(404, "Incident not found")
+    if incident.caller_id != user.id:
+        record(session, user.id, "note.read", f"incident {incident_id}")
+        await session.commit()
+    return NoteOut(note=incident.note)
