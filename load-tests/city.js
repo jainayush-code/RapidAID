@@ -172,8 +172,10 @@ export function map() {
   };
   let last = null;
   socket.onmessage = (event) => {
-    const at = Date.parse(JSON.parse(event.data).at);
-    if (last !== null) freshness.add(Date.now() - last);
+    // The time of arrival. Decoding the whole picture here would mostly measure this script.
+    const now = Date.now();
+    const at = Date.parse(event.data.match(/"at":"([^"]+)"/)[1]);
+    if (last !== null) freshness.add(now - last);
     last = at;
   };
 }
