@@ -1,0 +1,66 @@
+# The live demo, on top of docker-compose.yml. Only Caddy can be reached from outside.
+# Every secret comes from the file that deploy.sh writes, and a missing one stops the start.
+name: rapidaid-live
+
+x-program: &program
+  build: { target: production }
+  volumes: !reset []
+  restart: unless-stopped
+  logging: { driver: json-file, options: { max-size: 10m, max-file: "3" } }
+  environment: &secrets
+    ENVIRONMENT: production
+    DATABASE_URL: postgresql+asyncpg://rapidaid:${POSTGRES_PASSWORD:?}@db:5432/rapidaid
+    JWT_SECRET: ${JWT_SECRET:?}
+    DATA_KEY: ${DATA_KEY:?}
+    DEMO_PASSWORD: ${DEMO_PASSWORD:?}
+    SEED_PASSWORD: !reset null
+
+services:
+  db:
+    environment: { POSTGRES_PASSWORD: "${POSTGRES_PASSWORD:?}" }
+    ports: !reset []
+    restart: unless-stopped
+  redis:
+    ports: !reset []
+    restart: unless-stopped
+  kafka: { restart: unless-stopped }
+
+  api:
+    <<: *program
+    command: >
+      sh -c "alembic upgrade head && python -m app.seed &&
+      exec uvicorn app.main:create_app --factory --host 0.0.0.0 --port 8000"
+    ports: !reset []
+    environment:
+      <<: *secrets
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:?}
+      WEB_CONCURRENCY: "2"
+      # Believe the visitor's address that Caddy passes on. Nothing else can reach this port.
+      FORWARDED_ALLOW_IPS: "*"
+  dispatcher: *program
+  relay: *program
+  notifications: *program
+  analytics: *program
+  demo: *program
+  tracking:
+    <<: *program
+    command: uvicorn app.tracking.main:create_app --factory --host 0.0.0.0 --port 8001
+
+  web:
+    build: { target: production }
+    ports: !reset []
+    volumes: !reset []
+    restart: unless-stopped
+    healthcheck:
+      test: !override ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/"]
+
+  caddy:
+    image: caddy:2.10-alpine
+    environment: { SITE: "${SITE:?}" }
+    ports: ["${HTTP_PORT:-80}:80", "${HTTPS_PORT:-443}:443"]
+    volumes: ["./infra/live/Caddyfile:/etc/caddy/Caddyfile:ro", "caddy-data:/data"]
+    depends_on: [web, api, tracking]
+    restart: unless-stopped
+
+volumes:
+  caddy-data:  # certificates

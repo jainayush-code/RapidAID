@@ -31,6 +31,10 @@ class AccessToken(BaseModel):
     access_token: str
 
 
+class Demo(BaseModel):
+    password: str | None
+
+
 class UserOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
     id: int
@@ -78,6 +82,13 @@ async def register(body: SignUp, request: Request, session: Db) -> UserOut:
     except IntegrityError:
         raise HTTPException(409, "This email already has an account") from None
     return UserOut.model_validate(user)
+
+
+@router.get("/demo")
+async def demo(request: Request) -> Demo:
+    """On a public demo, the password that all demo accounts share. Otherwise null."""
+    shared = request.app.state.settings.demo_password
+    return Demo(password=shared.get_secret_value() if shared else None)
 
 
 @router.post("/login")

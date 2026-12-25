@@ -36,6 +36,18 @@ jobs:
       - run: npm test
       - run: npm run build
 
+  infra:
+    runs-on: ubuntu-latest
+    defaults: { run: { working-directory: infra/live } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: hashicorp/setup-terraform@v3
+        with: { terraform_version: "1.14.0", terraform_wrapper: false }
+      - run: terraform fmt -check
+      - run: terraform init -backend=false -input=false
+      - run: terraform validate
+      - run: shellcheck --exclude SC1091,SC2154 *.sh
+
   stack:
     runs-on: ubuntu-latest
     steps:

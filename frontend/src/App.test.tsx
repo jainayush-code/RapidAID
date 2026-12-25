@@ -126,6 +126,26 @@ test("asks people without a session to sign in", async () => {
   expect(screen.getByText(/phone your local emergency number/)).toBeTruthy();
 });
 
+test("visitors of a public demo sign in with one click", async () => {
+  let signedIn = false;
+  show(<App />, {
+    "POST /auth/refresh": () => new Response("{}", { status: 401 }),
+    "GET /auth/demo": () => Response.json({ password: "shared demo password" }),
+    "POST /auth/login": (init) => {
+      signedIn = true;
+      return TOKEN(init);
+    },
+    "GET /auth/me": (init) => (signedIn ? me("admin")(init) : new Response("{}", { status: 401 })),
+  });
+  fireEvent.click(await screen.findByRole("button", { name: "See the control room" }));
+  expect(await screen.findByRole("button", { name: "Sign out" })).toBeTruthy();
+  const login = calls.find((call) => call.route === "POST /auth/login");
+  expect(JSON.parse(String(login?.init.body))).toEqual({
+    email: "dispatcher@example.com",
+    password: "shared demo password",
+  });
+});
+
 test("offers a retry when the service cannot be reached", async () => {
   show(<App />, {
     "POST /auth/refresh": () => {

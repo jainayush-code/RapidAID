@@ -102,6 +102,28 @@
         }
       }
     },
+    "/api/v1/auth/demo": {
+      "get": {
+        "tags": [
+          "accounts"
+        ],
+        "summary": "Demo",
+        "description": "On a public demo, the password that all demo accounts share. Otherwise null.",
+        "operationId": "demo_api_v1_auth_demo_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Demo"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/auth/login": {
       "post": {
         "tags": [
@@ -2033,6 +2055,26 @@
           "created_at"
         ],
         "title": "DecisionOut"
+      },
+      "Demo": {
+        "properties": {
+          "password": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Password"
+          }
+        },
+        "type": "object",
+        "required": [
+          "password"
+        ],
+        "title": "Demo"
       },
       "Destination": {
         "properties": {

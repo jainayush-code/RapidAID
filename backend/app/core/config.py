@@ -22,6 +22,8 @@ class Settings(BaseSettings):
     redis_url: RedisDsn
     jwt_secret: SecretStr = Field(min_length=32)
     data_key: SecretStr = Field(min_length=32)  # losing it makes medical notes unreadable
+    # Set only for a public demo. It is shown to every visitor, and medical notes are not kept.
+    demo_password: SecretStr | None = None
     osrm_url: HttpUrl | None = None  # without it, travel times are estimated
     kafka_servers: str = "localhost:9092"
     otel_url: HttpUrl | None = None  # an OpenTelemetry collector, if there is one
@@ -33,7 +35,7 @@ class Settings(BaseSettings):
     dispatch_interval_seconds: float = Field(default=0.5, gt=0, le=10)
     health_timeout_seconds: float = Field(default=2.0, gt=0, le=10)
 
-    @field_validator("osrm_url", "otel_url", mode="before")
+    @field_validator("osrm_url", "otel_url", "demo_password", mode="before")
     @classmethod
     def blank_means_unset(cls, value: object) -> object:
         return value or None

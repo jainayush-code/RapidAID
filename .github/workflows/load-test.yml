@@ -30,6 +30,13 @@ jobs:
           git reset -q && rm -rf backend && git checkout -- backend
       - name: The backend as it is now
         run: python3 load-tests/run.py --sos "$SOS" --save after --why
+      - name: Show the results on this page
+        if: always()
+        run: |
+          for file in load-tests/results/*.json; do
+            printf '### %s\n```json\n%s\n```\n' "$(basename "$file" .json)" "$(cat "$file")" >> "$GITHUB_STEP_SUMMARY"
+            echo "::notice title=$(basename "$file" .json)::$(tr -d '\n ' < "$file")"
+          done
       - if: always()
         uses: actions/upload-artifact@v4
         with: { name: load-test-results, path: load-tests/results }

@@ -114,6 +114,9 @@ export async function signIn(email: string, password: string) {
   accessToken = (await read<Schemas["AccessToken"]>(response)).access_token;
 }
 
+/** A public demo tells visitors the password its accounts share. */
+export const demoPassword = async () => (await api.get<Schemas["Demo"]>("/auth/demo")).password;
+
 export async function signUp(email: string, password: string) {
   await read(await send("POST", "/auth/register", { email, password }));
 }

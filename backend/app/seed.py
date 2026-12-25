@@ -29,8 +29,11 @@ HOSPITALS = [
     ("West End (demo)", -0.01, -0.06, [], (15, 2, 1)),
 ]
 
+STAFF = ["hospital", "hospital2", "hospital3", "hospital4"]
 
-async def seed(session: AsyncSession, password: str) -> bool:
+
+async def seed(session: AsyncSession, password: str, admin_password: str | None = None) -> bool:
+    """Give the administrator a password of their own where everyone knows the other one."""
     if await session.scalar(select(func.count()).select_from(User)):
         return False
     spread = random.Random(1)  # noqa: S311 - the same city every time, not a secret
@@ -50,6 +53,8 @@ async def seed(session: AsyncSession, password: str) -> bool:
     ]
     drivers = [account(f"driver{n}", Role.DRIVER) for n in range(1, UNITS + 1)]
     people = [account(role, role) for role in (Role.CALLER, Role.DISPATCHER, Role.ADMIN)]
+    if admin_password:
+        people[-1].password_hash = await hash_password(admin_password)
     session.add_all([*hospitals, *drivers, *people])
     await session.flush()
 
@@ -58,7 +63,8 @@ async def seed(session: AsyncSession, password: str) -> bool:
             session.add(
                 BedInventory(hospital_id=hospital.id, bed_type=bed_type, available=available)
             )
-    session.add(account("hospital", Role.HOSPITAL, hospitals[0].id))
+    for name, hospital in zip(STAFF, hospitals, strict=True):
+        session.add(account(name, Role.HOSPITAL, hospital.id))
     # Units start offline: only a driver who signs in and goes online gets offers.
     for n, driver in enumerate(drivers, 1):
         session.add(
@@ -76,11 +82,17 @@ async def seed(session: AsyncSession, password: str) -> bool:
 
 async def main() -> None:
     settings = get_settings()
-    if settings.environment == "production":
-        raise SystemExit("Demo accounts are not allowed in production")
+    admin_password = os.environ.get("ADMIN_PASSWORD")
+    if settings.environment == "production" and not (settings.demo_password and admin_password):
+        raise SystemExit("In production, set DEMO_PASSWORD and ADMIN_PASSWORD to allow a demo city")
+    password = (
+        settings.demo_password.get_secret_value()
+        if settings.demo_password
+        else os.environ["SEED_PASSWORD"]
+    )
     engine = create_async_engine(str(settings.database_url))
     async with AsyncSession(engine) as session:
-        added = await seed(session, os.environ["SEED_PASSWORD"])
+        added = await seed(session, password, admin_password)
     await engine.dispose()
     print("demo city added" if added else "database already has users, nothing added")
 

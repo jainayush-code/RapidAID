@@ -17,6 +17,8 @@ from app.incidents.models import Incident
 
 router = APIRouter(prefix="/incidents", tags=["incidents"])
 SOS_PER_MINUTE = 5
+# Every visitor of a public demo can read what another one typed.
+NOT_KEPT = "Notes are not kept in the public demo."
 
 
 class Sos(BaseModel):
@@ -91,6 +93,7 @@ async def send_sos(
         limiter: RateLimiter = request.app.state.limiter
         return await limiter.allow(f"sos:{user.id}", SOS_PER_MINUTE, 60, fail_open=True)
 
+    settings = request.app.state.settings
     severity = triage(body.awake, body.breathing, body.bleeding, body.kind)
     try:
         incident, created = await service.save_sos(
@@ -103,7 +106,7 @@ async def send_sos(
             bed_type=bed_needed(severity, body.bleeding, body.kind),
             latitude=body.latitude,
             longitude=body.longitude,
-            note=body.note,
+            note=NOT_KEPT if body.note and settings.demo_password else body.note,
             within_limit=within_limit,
         )
     except service.TooManyRequests:

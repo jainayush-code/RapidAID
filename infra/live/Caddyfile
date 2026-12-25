@@ -1,0 +1,17 @@
+# Gets and renews the HTTPS certificate by itself, and sends plain HTTP to HTTPS.
+{$SITE} {
+	encode zstd gzip
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		X-Content-Type-Options nosniff
+		X-Frame-Options DENY
+		Referrer-Policy strict-origin-when-cross-origin
+		Permissions-Policy "camera=(), microphone=(), geolocation=(self)"
+		Content-Security-Policy "default-src 'self'; img-src 'self' data: blob: https://tile.openstreetmap.org; connect-src 'self' https://tile.openstreetmap.org; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"
+		-Server
+	}
+	@api path /api/* /health/*
+	reverse_proxy @api api:8000
+	reverse_proxy /ws/* tracking:8001
+	reverse_proxy web:8080
+}

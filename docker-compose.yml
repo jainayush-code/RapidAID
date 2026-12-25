@@ -60,6 +60,7 @@ services:
       JWT_SECRET: local-only-signing-key-0123456789abcdef
       DATA_KEY: local-only-note-encryption-key-0123456789
       SEED_PASSWORD: ${SEED_PASSWORD:-local-only-password}
+      DEMO_PASSWORD: ${DEMO_PASSWORD:-}
       WATCHFILES_FORCE_POLLING: "true"
     command: >
       sh -c "alembic upgrade head && python -m app.seed &&
@@ -116,6 +117,19 @@ services:
       interval: 5s
       start_period: 10s
       retries: 10
+    restart: unless-stopped
+
+  # A city that moves by itself. Start it with: docker compose --profile demo up
+  demo:
+    profiles: [demo]
+    build: { context: backend, target: dev }
+    environment:
+      <<: *backend-env
+      DEMO_PASSWORD: ${DEMO_PASSWORD:-local-only-password}
+    command: python -m app.demo
+    volumes: ["./backend/app:/srv/app:ro"]
+    depends_on:
+      tracking: { condition: service_healthy }
     restart: unless-stopped
 
   web:
