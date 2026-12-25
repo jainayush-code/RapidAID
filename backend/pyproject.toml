@@ -9,6 +9,7 @@ dependencies = [
     "asyncpg",
     "cryptography>=51.0.1",
     "fastapi",
+    "httpx2>=2.18.2",
     "pydantic-settings",
     "pydantic[email]>=2.14.4",
     "pyjwt>=2.15.1",
@@ -18,7 +19,12 @@ dependencies = [
 ]
 
 [dependency-groups]
-dev = ["httpx2", "mypy", "pytest", "ruff", "testcontainers"]
+dev = [
+ "mypy",
+ "pytest",
+ "ruff",
+ "testcontainers",
+]
 
 [tool.uv]
 package = false
@@ -44,4 +50,3 @@ ignore_missing_imports = true
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 pythonpath = ["."]
-markers = ["integration: needs Docker to start real PostgreSQL and Redis"]

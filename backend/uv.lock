@@ -751,6 +751,7 @@ dependencies = [
     { name = "asyncpg" },
     { name = "cryptography" },
     { name = "fastapi" },
+    { name = "httpx2" },
     { name = "pydantic", extra = ["email"] },
     { name = "pydantic-settings" },
     { name = "pyjwt" },
@@ -761,7 +762,6 @@ dependencies = [
 
 [package.dev-dependencies]
 dev = [
-    { name = "httpx2" },
     { name = "mypy" },
     { name = "pytest" },
     { name = "ruff" },
@@ -775,6 +775,7 @@ requires-dist = [
     { name = "asyncpg" },
     { name = "cryptography", specifier = ">=51.0.1" },
     { name = "fastapi" },
+    { name = "httpx2", specifier = ">=2.18.2" },
     { name = "pydantic", extras = ["email"], specifier = ">=2.14.4" },
     { name = "pydantic-settings" },
     { name = "pyjwt", specifier = ">=2.15.1" },
@@ -785,7 +786,6 @@ requires-dist = [
 
 [package.metadata.requires-dev]
 dev = [
-    { name = "httpx2" },
     { name = "mypy" },
     { name = "pytest" },
     { name = "ruff" },

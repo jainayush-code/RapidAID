@@ -3,7 +3,15 @@
 from functools import lru_cache
 from typing import Literal, Self
 
-from pydantic import Field, PostgresDsn, RedisDsn, SecretStr, field_validator, model_validator
+from pydantic import (
+    Field,
+    HttpUrl,
+    PostgresDsn,
+    RedisDsn,
+    SecretStr,
+    field_validator,
+    model_validator,
+)
 from pydantic_settings import BaseSettings
 
 
@@ -14,7 +22,16 @@ class Settings(BaseSettings):
     redis_url: RedisDsn
     jwt_secret: SecretStr = Field(min_length=32)
     data_key: SecretStr = Field(min_length=32)  # losing it makes medical notes unreadable
+    osrm_url: HttpUrl | None = None  # without it, travel times are estimated
+    offer_seconds: int = Field(default=30, ge=1, le=300)
+    position_max_age_seconds: int = Field(default=30, ge=5, le=600)
+    dispatch_interval_seconds: float = Field(default=0.5, gt=0, le=10)
     health_timeout_seconds: float = Field(default=2.0, gt=0, le=10)
+
+    @field_validator("osrm_url", mode="before")
+    @classmethod
+    def blank_means_unset(cls, value: object) -> object:
+        return value or None
 
     @field_validator("database_url")
     @classmethod

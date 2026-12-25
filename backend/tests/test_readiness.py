@@ -1,12 +1,9 @@
 """Readiness against real PostgreSQL and Redis, started by Testcontainers."""
 
-import pytest
 from fastapi.testclient import TestClient
 
 from app.core.config import Settings, get_settings
 from app.main import create_app
-
-pytestmark = pytest.mark.integration
 
 
 def readiness(database_url: str, redis_url: str) -> tuple[int, dict[str, str]]:
