@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { type ReactNode, useState } from "react";
 import { type AuditEntry, api, type Hospital, type Unit, type User } from "../api";
+import { ResponseReport } from "../ResponseReport";
 import { SystemStatus } from "../SystemStatus";
 import { Button, Card, Field, Problem, Select } from "../ui";
 import { time } from "../words";
@@ -11,21 +12,22 @@ const TABS = {
   ambulances: "Ambulances",
   "audit-log": "Audit log",
 } as const;
-type Tab = keyof typeof TABS;
+type ListName = keyof typeof TABS;
+type Tab = ListName | "response-times";
 
 export function Admin() {
   const [tab, setTab] = useState<Tab>("users");
   return (
     <>
       <nav className="flex flex-wrap gap-2" aria-label="Admin sections">
-        {(Object.keys(TABS) as Tab[]).map((name) => (
+        {([...Object.keys(TABS), "response-times"] as Tab[]).map((name) => (
           <Button
             key={name}
             tone={tab === name ? "main" : "plain"}
             aria-current={tab === name ? "page" : undefined}
             onClick={() => setTab(name)}
           >
-            {TABS[name]}
+            {name === "response-times" ? "Response times" : TABS[name]}
           </Button>
         ))}
       </nav>
@@ -33,6 +35,7 @@ export function Admin() {
       {tab === "hospitals" && <Hospitals />}
       {tab === "ambulances" && <Ambulances />}
       {tab === "audit-log" && <AuditLog />}
+      {tab === "response-times" && <ResponseReport />}
       <Card title="System status">
         <SystemStatus />
       </Card>
@@ -40,7 +43,7 @@ export function Admin() {
   );
 }
 
-function useList<T>(name: Tab) {
+function useList<T>(name: ListName) {
   return useQuery({ queryKey: ["admin", name], queryFn: () => api.get<T[]>(`/admin/${name}`) });
 }
 
@@ -78,7 +81,7 @@ function List({ columns, rows, error }: ListProps) {
   );
 }
 
-type FormProps = { name: Tab; title: string; body: () => unknown; children: ReactNode };
+type FormProps = { name: ListName; title: string; body: () => unknown; children: ReactNode };
 
 function AddForm({ name, title, body, children }: FormProps) {
   const queryClient = useQueryClient();

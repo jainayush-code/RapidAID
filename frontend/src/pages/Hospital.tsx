@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { api, type BedType, type IncomingPatient } from "../api";
+import { Updates } from "../Updates";
 import { Button, Card, Field, Problem, Severity, Stale } from "../ui";
 import { BED, KIND, STATUS } from "../words";
 
@@ -28,6 +29,7 @@ export function Hospital({ id }: { id: number }) {
           ))}
         </ul>
       </Card>
+      <Updates />
       <Card title="Free beds">
         <p className="text-quiet">Beds already held for a patient are not counted here.</p>
         <ul className="grid gap-4">

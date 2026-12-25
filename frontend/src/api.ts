@@ -14,6 +14,8 @@ export type Hospital = Schemas["HospitalOut"];
 export type AuditEntry = Schemas["AuditOut"];
 export type BedType = Schemas["BedType"];
 export type Place = Schemas["Position"];
+export type Inbox = Schemas["Inbox"];
+export type ResponseTimes = Schemas["ResponseTimes"];
 export type LivePicture = Schemas["LivePicture"];
 export type LiveIncident = Schemas["LiveIncident"];
 export type LiveUnit = Schemas["LiveUnit"];
@@ -43,8 +45,15 @@ export async function tokenForSocket(renew: boolean): Promise<string | null> {
   return accessToken;
 }
 
+function randomHex(bytes: number) {
+  const values = crypto.getRandomValues(new Uint8Array(bytes));
+  return Array.from(values, (value) => value.toString(16).padStart(2, "0")).join("");
+}
+
 async function send(method: string, path: string, body?: unknown, headers?: HeadersInit) {
   const all = new Headers(headers);
+  // The trace starts here, at the click, and follows the request through every program.
+  all.set("traceparent", `00-${randomHex(16)}-${randomHex(8)}-01`);
   if (accessToken) all.set("Authorization", `Bearer ${accessToken}`);
   if (body !== undefined) all.set("Content-Type", "application/json");
   return fetch(`/api/v1${path}`, {

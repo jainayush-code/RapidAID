@@ -11,6 +11,7 @@ import {
 import { minutes } from "../geo";
 import { LiveMap } from "../LiveMap";
 import { useLivePicture, useNow } from "../live";
+import { ResponseReport } from "../ResponseReport";
 import { Button, Card, Field, Problem, Severity } from "../ui";
 import { ALERT, KIND, OUTCOME, STATUS, time } from "../words";
 
@@ -66,6 +67,7 @@ export function ControlRoom() {
           </Card>
         )}
       </div>
+      <ResponseReport />
       <Finished />
     </>
   );

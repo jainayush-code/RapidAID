@@ -2,7 +2,9 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { App } from "./App";
+import { duration } from "./ResponseReport";
 import { SystemStatus } from "./SystemStatus";
+import { Updates } from "./Updates";
 
 type Handler = (init: RequestInit) => Response | Promise<Response>;
 const TOKEN: Handler = () => Response.json({ access_token: "t" });
@@ -159,6 +161,49 @@ test("a lost reply is retried with the same key", async () => {
   expect(keys).toHaveLength(2);
   expect(keys[0]).toBe(keys[1]);
   expect(keys[0]).toBeTruthy();
+});
+
+test("a failed SOS says clearly that no help is coming", async () => {
+  const down = () => Response.json({ error: { message: "The service is down" } }, { status: 503 });
+  show(<App />, {
+    "POST /auth/refresh": TOKEN,
+    "GET /auth/me": me("caller"),
+    "GET /incidents": () => Response.json({ items: [] }),
+    "POST /incidents": down,
+  });
+  fireEvent.change(await screen.findByLabelText(/Where are you/), {
+    target: { value: "Old Market" },
+  });
+  for (const answer of screen.getAllByLabelText("No")) fireEvent.click(answer);
+  fireEvent.change(screen.getByLabelText("What happened?"), { target: { value: "illness" } });
+  fireEvent.click(screen.getByRole("button", { name: "Send SOS" }));
+  const alert = await screen.findByText("Your request was not sent.", {}, { timeout: 8000 });
+  expect(alert.parentElement?.textContent).toContain("Phone your local emergency number now");
+}, 12_000);
+
+test("updates show what is new, and reading them clears only those", async () => {
+  let unread = 1;
+  const item = { id: 9, incident_id: 7, message: "The ambulance has arrived.", read_at: null };
+  show(<Updates />, {
+    "GET /notifications": () =>
+      Response.json({ unread, items: [{ ...item, created_at: "2026-12-25T10:00:00Z" }] }),
+    "POST /notifications/read": () => {
+      unread = 0;
+      return new Response(null, { status: 204 });
+    },
+  });
+  expect(await screen.findByText("Updates (1 new)")).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "Mark all as read" }));
+  expect(await screen.findByText("Updates")).toBeTruthy();
+  const sent = calls.find((call) => call.route === "POST /notifications/read");
+  expect(sent?.init.body).toBe('{"id":9}');
+});
+
+test("durations read naturally", () => {
+  expect(duration(null)).toBe("None yet");
+  expect(duration(0.75)).toBe("0.8 s");
+  expect(duration(59.99)).toBe("60.0 s");
+  expect(duration(119.6)).toBe("2 min 0 s");
 });
 
 test("a driver can answer an offer only while time is left", async () => {

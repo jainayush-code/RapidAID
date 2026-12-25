@@ -4,6 +4,7 @@ import { ApiError, api, type Incident, type LivePicture, type Place, type Sos } 
 import { minutes } from "../geo";
 import { LiveMap } from "../LiveMap";
 import { useLivePicture, useNow } from "../live";
+import { Updates } from "../Updates";
 import { Button, Card, Problem, Select, Stale } from "../ui";
 import { KIND } from "../words";
 
@@ -61,6 +62,7 @@ export function Caller() {
           sentAt={sentAt}
           onClose={() => setWatching(null)}
         />
+        <Updates />
       </>
     );
   }
@@ -144,7 +146,17 @@ function SosForm({ onSent }: { onSent: () => void }) {
             className="rounded-lg border border-line bg-white p-3"
           />
         </label>
-        <Problem error={send.error} />
+        {send.error && (!(send.error instanceof ApiError) || send.error.status >= 500) ? (
+          <div role="alert" className="rounded-lg border-2 border-critical p-4">
+            <p className="text-lg font-bold text-critical">Your request was not sent.</p>
+            <p>
+              Do not wait for this app. Phone your local emergency number now, then try again here
+              if you can.
+            </p>
+          </div>
+        ) : (
+          <Problem error={send.error} />
+        )}
         <Button type="submit" tone="danger" className="min-h-24 text-2xl" disabled={send.isPending}>
           {send.isPending ? "Sending…" : "Send SOS"}
         </Button>

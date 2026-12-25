@@ -441,6 +441,60 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/notifications": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Inbox */
+        get: operations["inbox_api_v1_notifications_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/notifications/read": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Mark Read */
+        post: operations["mark_read_api_v1_notifications_read_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/analytics/response-times": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Response Times
+         * @description From the copy built from events, so heavy reports never slow a booking.
+         */
+        get: operations["response_times_api_v1_analytics_response_times_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/admin/users": {
         parameters: {
             query?: never;
@@ -649,6 +703,13 @@ export interface components {
             /** Id */
             id: number;
         };
+        /** Inbox */
+        Inbox: {
+            /** Unread */
+            unread: number;
+            /** Items */
+            items: components["schemas"]["NotificationOut"][];
+        };
         /** IncidentOut */
         IncidentOut: {
             /** Id */
@@ -835,12 +896,33 @@ export interface components {
             /** Note */
             note: string | null;
         };
+        /** NotificationOut */
+        NotificationOut: {
+            /** Id */
+            id: number;
+            /** Incident Id */
+            incident_id: number;
+            /** Message */
+            message: string;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Read At */
+            read_at: string | null;
+        };
         /** Position */
         Position: {
             /** Latitude */
             latitude: number;
             /** Longitude */
             longitude: number;
+        };
+        /** ReadUpTo */
+        ReadUpTo: {
+            /** Id */
+            id: number;
         };
         /** Readiness */
         Readiness: {
@@ -865,11 +947,32 @@ export interface components {
             /** Reason */
             reason: string;
         };
+        /** ResponseTimes */
+        ResponseTimes: {
+            /** Hours */
+            hours: number;
+            /** Severities */
+            severities: components["schemas"]["SeverityTimes"][];
+            /** Offers */
+            offers: {
+                [key: string]: number;
+            };
+        };
         /**
          * Role
          * @enum {string}
          */
         Role: "caller" | "driver" | "hospital" | "dispatcher" | "admin";
+        /** SeverityTimes */
+        SeverityTimes: {
+            /** Severity */
+            severity: number;
+            /** Incidents */
+            incidents: number;
+            first_offer: components["schemas"]["Spread"];
+            accepted: components["schemas"]["Spread"];
+            arrived: components["schemas"]["Spread"];
+        };
         /** Shift */
         Shift: {
             /** Latitude */
@@ -908,6 +1011,16 @@ export interface components {
             kind: components["schemas"]["Kind"];
             /** Note */
             note?: string | null;
+        };
+        /**
+         * Spread
+         * @description Seconds since the SOS. Null until there is something to measure.
+         */
+        Spread: {
+            /** Median */
+            median: number | null;
+            /** P90 */
+            p90: number | null;
         };
         /**
          * Step
@@ -1764,6 +1877,88 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["IncomingPatient"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    inbox_api_v1_notifications_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Inbox"];
+                };
+            };
+        };
+    };
+    mark_read_api_v1_notifications_read_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReadUpTo"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    response_times_api_v1_analytics_response_times_get: {
+        parameters: {
+            query?: {
+                hours?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ResponseTimes"];
                 };
             };
             /** @description Validation Error */
