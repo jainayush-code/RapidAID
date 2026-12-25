@@ -80,6 +80,9 @@ services:
     environment:
       API_PROXY: http://api:8000
       TRACKING_PROXY: http://tracking:8001
+      # Node shares 4 threads between name lookups and file reads. While tracking is stopped,
+      # its slow lookups would otherwise hold up every page.
+      UV_THREADPOOL_SIZE: "64"
       POLL_FILES: "true"
     ports: ["127.0.0.1:${WEB_PORT:-5173}:5173"]
     volumes: ["./frontend/src:/srv/src:ro"]

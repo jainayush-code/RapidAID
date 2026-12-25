@@ -1,6 +1,9 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
-import { ApiError, api, type Incident, type Place, type Sos } from "../api";
+import { ApiError, api, type Incident, type LivePicture, type Place, type Sos } from "../api";
+import { minutes } from "../geo";
+import { LiveMap } from "../LiveMap";
+import { useLivePicture, useNow } from "../live";
 import { Button, Card, Problem, Select, Stale } from "../ui";
 import { KIND } from "../words";
 
@@ -25,12 +28,21 @@ const isOver = (incident: Incident) => ["completed", "cancelled"].includes(incid
 export function Caller() {
   const [watching, setWatching] = useState<number | null>(null);
   const [sentAt, setSentAt] = useState(0);
+  const { picture, connected } = useLivePicture();
   const incidents = useQuery({
     queryKey: ["incidents"],
     queryFn: () => api.get<{ items: Incident[] }>("/incidents?limit=1"),
-    refetchInterval: 2000,
+    // The live connection says when something changed. Asking is only the safety net.
+    refetchInterval: connected ? 10_000 : 2000,
   });
   const latest = incidents.data?.items[0];
+  const { refetch } = incidents;
+  const live = picture?.incidents.find((incident) => incident.id === latest?.id);
+  const news = `${live?.status} ${live?.unit_id} ${live?.hospital_id}`;
+  // biome-ignore lint/correctness/useExhaustiveDependencies: news is what should trigger this
+  useEffect(() => {
+    refetch();
+  }, [news, refetch]);
 
   useEffect(() => {
     // Found again after a reload, so a caller never loses sight of their request.
@@ -42,7 +54,13 @@ export function Caller() {
     return (
       <>
         <Stale failed={incidents.isError} />
-        <Tracking incident={latest} sentAt={sentAt} onClose={() => setWatching(null)} />
+        <Tracking
+          incident={latest}
+          picture={picture}
+          connected={connected}
+          sentAt={sentAt}
+          onClose={() => setWatching(null)}
+        />
       </>
     );
   }
@@ -136,6 +154,15 @@ function SosForm({ onSent }: { onSent: () => void }) {
 }
 
 function explain(incident: Incident): [string, string] {
+  const waiting = incident.status === "requested" || incident.status === "offered";
+  if (waiting && incident.replacing) {
+    return [
+      "Sending another ambulance",
+      incident.patient_aboard
+        ? "Your ambulance had to stop. Stay inside: another one is coming to you."
+        : "The first ambulance had a problem. Your place and hospital bed are kept.",
+    ];
+  }
   switch (incident.status) {
     case "requested":
     case "offered":
@@ -153,24 +180,52 @@ function explain(incident: Incident): [string, string] {
   }
 }
 
-type TrackingProps = { incident: Incident; sentAt: number; onClose: () => void };
+type TrackingProps = {
+  incident: Incident;
+  picture: LivePicture | null;
+  connected: boolean;
+  sentAt: number;
+  onClose: () => void;
+};
 
-function Tracking({ incident, sentAt, onClose }: TrackingProps) {
+function Arrival({ incident, picture, connected }: Omit<TrackingProps, "sentAt" | "onClose">) {
+  const live = picture?.incidents.find((one) => one.id === incident.id);
+  const unit = picture?.units.find((one) => one.id === live?.unit_id);
+  if (!connected) {
+    return <p className="text-warning">Live updates paused. Your request is safe. Reconnecting…</p>;
+  }
+  if (unit && unit.seen_seconds_ago > 30) {
+    return (
+      <p className="text-warning">
+        No signal from the ambulance for {unit.seen_seconds_ago} seconds. The dispatcher is told if
+        this goes on.
+      </p>
+    );
+  }
+  if (!live || live.eta_seconds === null) return null;
+  return (
+    <p>
+      <strong className="text-3xl">{minutes(live.eta_seconds)}</strong>{" "}
+      <span className="text-quiet">
+        {live.status === "to_hospital" ? "to the hospital" : "until it reaches you"}
+      </span>
+    </p>
+  );
+}
+
+function Tracking({ incident, picture, connected, sentAt, onClose }: TrackingProps) {
   const queryClient = useQueryClient();
-  const [now, setNow] = useState(Date.now());
+  const now = useNow(500);
   const [sure, setSure] = useState(false);
   const cancel = useMutation({
     mutationFn: () => api.post<Incident>(`/incidents/${incident.id}/cancel`),
     onSuccess: (updated) => queryClient.setQueryData(["incidents"], { items: [updated] }),
   });
-  useEffect(() => {
-    const timer = setInterval(() => setNow(Date.now()), 500);
-    return () => clearInterval(timer);
-  }, []);
 
   const [title, detail] = explain(incident);
   const undo = Math.ceil(UNDO_SECONDS - (now - sentAt) / 1000);
-  const canCancel = !isOver(incident) && incident.status !== "to_hospital";
+  const canCancel =
+    !isOver(incident) && incident.status !== "to_hospital" && !incident.patient_aboard;
 
   return (
     <Card>
@@ -178,6 +233,16 @@ function Tracking({ incident, sentAt, onClose }: TrackingProps) {
         <h2 className="text-2xl font-bold">{title}</h2>
         <p className="mt-1 text-quiet">{detail}</p>
       </div>
+      {!isOver(incident) && (
+        <>
+          <Arrival incident={incident} picture={picture} connected={connected} />
+          {incident.unit && incident.status !== "offered" && (
+            <div className="h-72">
+              <LiveMap picture={picture} selected={incident.id} />
+            </div>
+          )}
+        </>
+      )}
       <dl className="grid gap-3">
         {incident.unit && (
           <div>

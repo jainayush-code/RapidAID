@@ -178,6 +178,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/incidents/{incident_id}/reassign": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Reassign
+         * @description Take the current unit off this trip. The dispatcher program picks another at once.
+         */
+        post: operations["reassign_api_v1_incidents__incident_id__reassign_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/incidents/{incident_id}/note": {
         parameters: {
             query?: never;
@@ -263,6 +283,46 @@ export interface paths {
          * @description Returns the trip, or null once it is complete.
          */
         post: operations["advance_api_v1_trips__trip_id__advance_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/trips/{trip_id}/breakdown": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Breakdown
+         * @description The unit cannot go on. The patient goes back to the front of the queue for another.
+         */
+        post: operations["breakdown_api_v1_trips__trip_id__breakdown_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/alerts/{alert_id}/acknowledge": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Acknowledge Alert
+         * @description Tells other dispatchers that someone is on it. It closes when the cause is gone.
+         */
+        post: operations["acknowledge_alert_api_v1_alerts__alert_id__acknowledge_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -453,7 +513,28 @@ export interface paths {
         trace?: never;
     };
 }
-export type webhooks = Record<string, never>;
+export interface webhooks {
+    "live-picture": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Live Picture
+         * @description Not a route: describes the messages on /ws/live, so the web app gets their types.
+         */
+        post: operations["live_picturelive_picture_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+}
 export interface components {
     schemas: {
         /** AccessToken */
@@ -466,10 +547,20 @@ export interface components {
             step: components["schemas"]["Step"];
         };
         /**
+         * AlertKind
+         * @enum {string}
+         */
+        AlertKind: "p1_not_accepted" | "no_unit" | "signal_lost" | "breakdown";
+        /**
          * Answer
          * @enum {string}
          */
         Answer: "yes" | "no" | "not_sure";
+        /**
+         * AssignmentStatus
+         * @enum {string}
+         */
+        AssignmentStatus: "offered" | "accepted" | "rejected" | "expired" | "failed" | "cancelled" | "completed";
         /** AuditOut */
         AuditOut: {
             /** Id */
@@ -496,10 +587,23 @@ export interface components {
             /** Available */
             available: number;
         };
+        /** Considered */
+        Considered: {
+            /** Unit */
+            unit: string;
+            equipment: components["schemas"]["Equipment"];
+            /** Travel Seconds */
+            travel_seconds: number;
+            /** Note */
+            note: string;
+        };
         /** DecisionOut */
         DecisionOut: {
             /** Unit */
             unit: string;
+            outcome: components["schemas"]["AssignmentStatus"] | null;
+            /** Considered */
+            considered: components["schemas"]["Considered"][];
             /** Strategy */
             strategy: string;
             /** Reasons */
@@ -567,6 +671,10 @@ export interface components {
             unit: string | null;
             /** Hospital */
             hospital: string | null;
+            /** Patient Aboard */
+            patient_aboard: boolean;
+            /** Replacing */
+            replacing: boolean;
         };
         /** IncidentPage */
         IncidentPage: {
@@ -590,6 +698,103 @@ export interface components {
          * @enum {string}
          */
         Kind: "accident" | "chest_pain" | "injury" | "illness" | "transfer";
+        /** LiveAlert */
+        LiveAlert: {
+            /** Id */
+            id: number;
+            /** Incident Id */
+            incident_id: number;
+            kind: components["schemas"]["AlertKind"];
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Acknowledged At */
+            acknowledged_at: string | null;
+        };
+        /** LiveHospital */
+        LiveHospital: {
+            /** Id */
+            id: number;
+            /** Name */
+            name: string;
+            /** Latitude */
+            latitude: number;
+            /** Longitude */
+            longitude: number;
+        };
+        /** LiveIncident */
+        LiveIncident: {
+            /** Id */
+            id: number;
+            /** Severity */
+            severity: number;
+            kind: components["schemas"]["Kind"];
+            status: components["schemas"]["TripStatus"];
+            /** Latitude */
+            latitude: number;
+            /** Longitude */
+            longitude: number;
+            /**
+             * Waiting Since
+             * Format: date-time
+             */
+            waiting_since: string;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Patient Aboard */
+            patient_aboard: boolean;
+            /** Unit Id */
+            unit_id: number | null;
+            /** Unit */
+            unit: string | null;
+            /** Hospital Id */
+            hospital_id: number | null;
+            /** Hospital */
+            hospital: string | null;
+            /** Eta Seconds */
+            eta_seconds: number | null;
+        };
+        /**
+         * LivePicture
+         * @description What the server sends over /ws/live every second.
+         */
+        LivePicture: {
+            /**
+             * At
+             * Format: date-time
+             */
+            at: string;
+            /** Units */
+            units: components["schemas"]["LiveUnit"][];
+            /** Incidents */
+            incidents: components["schemas"]["LiveIncident"][];
+            /** Hospitals */
+            hospitals: components["schemas"]["LiveHospital"][];
+            /** Alerts */
+            alerts: components["schemas"]["LiveAlert"][];
+        };
+        /** LiveUnit */
+        LiveUnit: {
+            /** Id */
+            id: number;
+            /** Registration */
+            registration: string;
+            equipment: components["schemas"]["Equipment"];
+            status: components["schemas"]["UnitStatus"];
+            /** Latitude */
+            latitude: number;
+            /** Longitude */
+            longitude: number;
+            /** Seen Seconds Ago */
+            seen_seconds_ago: number;
+            /** Incident Id */
+            incident_id: number | null;
+        };
         /** NewHospital */
         NewHospital: {
             /** Name */
@@ -655,6 +860,11 @@ export interface components {
              */
             redis: "up" | "down";
         };
+        /** Reassign */
+        Reassign: {
+            /** Reason */
+            reason: string;
+        };
         /**
          * Role
          * @enum {string}
@@ -718,6 +928,8 @@ export interface components {
             latitude: number;
             /** Longitude */
             longitude: number;
+            /** Patient Aboard */
+            patient_aboard: boolean;
             /** Seconds To Answer */
             seconds_to_answer: number | null;
             /** Travel Seconds */
@@ -1107,6 +1319,41 @@ export interface operations {
             };
         };
     };
+    reassign_api_v1_incidents__incident_id__reassign_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                incident_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Reassign"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["IncidentOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     read_note_api_v1_incidents__incident_id__note_get: {
         parameters: {
             query?: never;
@@ -1241,6 +1488,68 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["Trip"] | null;
                 };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    breakdown_api_v1_trips__trip_id__breakdown_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                trip_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Position"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    acknowledge_alert_api_v1_alerts__alert_id__acknowledge_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                alert_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Validation Error */
             422: {
@@ -1646,6 +1955,39 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["AuditOut"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    live_picturelive_picture_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LivePicture"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
                 };
             };
             /** @description Validation Error */

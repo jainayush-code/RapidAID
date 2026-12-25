@@ -3,7 +3,7 @@ import { useCallback, useEffect, useState } from "react";
 import { api, refresh, signOut, type User, whenSignedOut } from "./api";
 import { Admin } from "./pages/Admin";
 import { Caller } from "./pages/Caller";
-import { Dispatcher } from "./pages/Dispatcher";
+import { ControlRoom } from "./pages/ControlRoom";
 import { Driver } from "./pages/Driver";
 import { Hospital } from "./pages/Hospital";
 import { SignIn } from "./pages/SignIn";
@@ -20,7 +20,7 @@ function Home({ user }: { user: User }) {
     case "hospital":
       return user.hospital_id === null ? null : <Hospital id={user.hospital_id} />;
     case "dispatcher":
-      return <Dispatcher />;
+      return <ControlRoom />;
     case "admin":
       return <Admin />;
   }
@@ -53,13 +53,14 @@ export function App() {
   }, [leave, start]);
 
   const user = typeof session === "object" ? session : null;
-  const wide = user?.role === "admin" || user?.role === "dispatcher";
+  const width =
+    user?.role === "dispatcher" ? "max-w-7xl" : user?.role === "admin" ? "max-w-4xl" : "max-w-lg";
   return (
     <>
       <p className="bg-ink px-4 py-2 text-center text-sm text-white">
         Simulation only. In a real emergency, phone your local emergency number.
       </p>
-      <main className={`mx-auto grid gap-5 px-4 py-8 ${wide ? "max-w-4xl" : "max-w-lg"}`}>
+      <main className={`mx-auto grid gap-5 px-4 py-8 ${width}`}>
         <header className="flex items-center justify-between gap-4">
           <h1 className="text-2xl font-bold">RapidAid</h1>
           {user && (

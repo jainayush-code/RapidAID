@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { App } from "./App";
 import { SystemStatus } from "./SystemStatus";
@@ -20,6 +20,8 @@ const INCIDENT = {
   created_at: "2026-12-25T10:00:00Z",
   unit: null,
   hospital: null,
+  patient_aboard: false,
+  replacing: false,
 };
 
 let calls: { route: string; init: RequestInit }[];
@@ -37,7 +39,77 @@ function show(ui: React.ReactNode, routes: Record<string, Handler>) {
   render(<QueryClientProvider client={client}>{ui}</QueryClientProvider>);
 }
 
+/** Every live connection the app opens, so a test can speak as the server. */
+class FakeSocket {
+  static OPEN = 1;
+  static all: FakeSocket[] = [];
+  readyState = 1;
+  sent: unknown[] = [];
+  onopen?: () => void;
+  onmessage?: (event: { data: string }) => void;
+  onclose?: (event: { code: number }) => void;
+  constructor(readonly url: string) {
+    FakeSocket.all.push(this);
+    setTimeout(() => this.onopen?.());
+  }
+  send(text: string) {
+    this.sent.push(JSON.parse(text));
+  }
+  close(code = 1006) {
+    this.readyState = 3;
+    this.onclose?.({ code });
+  }
+  say(message: unknown) {
+    act(() => this.onmessage?.({ data: JSON.stringify(message) }));
+  }
+  static async next(count: number) {
+    await waitFor(() => expect(FakeSocket.all.length).toBe(count), { timeout: 3000 });
+    const socket = FakeSocket.all[count - 1] as FakeSocket;
+    await waitFor(() => expect(socket.sent.length).toBeGreaterThan(0));
+    return socket;
+  }
+}
+
+const LIVE = {
+  id: 7,
+  severity: 1,
+  kind: "illness",
+  status: "accepted",
+  latitude: 26.92,
+  longitude: 75.79,
+  waiting_since: "2026-12-25T10:00:00Z",
+  created_at: "2026-12-25T10:00:00Z",
+  patient_aboard: false,
+  unit_id: 3,
+  unit: "A-03",
+  hospital_id: null,
+  hospital: null,
+  eta_seconds: 360,
+};
+const PICTURE = {
+  at: "2026-12-25T10:01:05Z",
+  units: [
+    {
+      id: 3,
+      registration: "A-03",
+      equipment: "advanced",
+      status: "busy",
+      latitude: 26.95,
+      longitude: 75.79,
+      seen_seconds_ago: 1,
+      incident_id: 7,
+    },
+  ],
+  incidents: [LIVE],
+  hospitals: [],
+  alerts: [],
+};
+
+vi.mock("./CityMap", () => ({ default: () => <p>map</p> }));
+
 beforeEach(() => {
+  FakeSocket.all = [];
+  vi.stubGlobal("WebSocket", FakeSocket);
   vi.stubGlobal("navigator", { locks: { request: (_: string, work: () => unknown) => work() } });
 });
 afterEach(() => {
@@ -100,6 +172,7 @@ test("a driver can answer an offer only while time is left", async () => {
     longitude: 75.79,
     seconds_to_answer: 0,
     travel_seconds: 480,
+    patient_aboard: false,
     hospital: null,
   };
   const unit = {
@@ -126,6 +199,100 @@ test("a driver can answer an offer only while time is left", async () => {
   expect(calls.some((call) => call.route === "POST /ambulances/mine/position")).toBe(true);
 });
 
+test("a driver hears of an offer at once, and is told when a trip is taken away", async () => {
+  let trip: object | null = null;
+  const unit = {
+    registration: "A-1",
+    equipment: "basic",
+    status: "available",
+    latitude: 26.9,
+    longitude: 75.8,
+  };
+  show(<App />, {
+    "POST /auth/refresh": TOKEN,
+    "GET /auth/me": me("driver"),
+    "GET /ambulances/mine": () => Response.json(unit),
+    "GET /trips/current": () => Response.json(trip),
+    "POST /ambulances/mine/position": () => new Response(null, { status: 204 }),
+  });
+  const socket = await FakeSocket.next(1);
+  expect(socket.sent.slice(0, 2)).toEqual([{ token: "t" }, { latitude: 26.9, longitude: 75.8 }]);
+  socket.say({ received: true });
+  expect(await screen.findByText("Live position is on.")).toBeTruthy();
+  trip = { ...LIVE, id: 3, incident_id: 7, seconds_to_answer: null, travel_seconds: 60 };
+  socket.say({ trip: "changed" });
+  expect(await screen.findByText("Drive to the patient")).toBeTruthy();
+  trip = null;
+  socket.say({ trip: "changed" });
+  expect(await screen.findByText(/That call is no longer yours/)).toBeTruthy();
+});
+
+test("the control room says when it is not live, and recovers by itself", async () => {
+  show(<App />, {
+    "POST /auth/refresh": TOKEN,
+    "GET /auth/me": me("dispatcher"),
+    "GET /incidents": () => Response.json({ items: [] }),
+    "GET /incidents/7/decisions": () => Response.json([]),
+    "POST /alerts/5/acknowledge": () => new Response(null, { status: 204 }),
+  });
+  const first = await FakeSocket.next(1);
+  const alert = {
+    id: 5,
+    incident_id: 7,
+    kind: "breakdown",
+    created_at: "2026-12-25T10:00:35Z",
+    acknowledged_at: null,
+  };
+  first.say({ ...PICTURE, alerts: [alert] });
+  expect(await screen.findByText("Live")).toBeTruthy();
+  expect(screen.getByText(/The unit broke down/)).toBeTruthy();
+  expect(screen.getByText("for 0:30")).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "I am on it" }));
+  await waitFor(() =>
+    expect(calls.some((call) => call.route === "POST /alerts/5/acknowledge")).toBe(true),
+  );
+
+  act(() => first.close());
+  expect(await screen.findByText(/Connection lost/)).toBeTruthy();
+  expect(screen.getAllByText(/#7/).length).toBeGreaterThan(0); // the old picture stays
+  const second = await FakeSocket.next(2);
+  second.say(PICTURE);
+  expect(await screen.findByText("Live")).toBeTruthy();
+  expect(screen.queryByText(/The unit broke down/)).toBeNull();
+});
+
+test("an expired live connection signs in again first", async () => {
+  let refreshes = 0;
+  show(<App />, {
+    "POST /auth/refresh": () => {
+      refreshes += 1;
+      return Response.json({ access_token: `t${refreshes}` });
+    },
+    "GET /auth/me": me("dispatcher"),
+    "GET /incidents": () => Response.json({ items: [] }),
+  });
+  const first = await FakeSocket.next(1);
+  act(() => first.close(4401));
+  const second = await FakeSocket.next(2);
+  expect(second.sent[0]).toEqual({ token: "t2" });
+});
+
+test("a caller sees arrival time, and is told honestly when the signal is lost", async () => {
+  const incident = { ...INCIDENT, status: "accepted", unit: "A-03" };
+  show(<App />, {
+    "POST /auth/refresh": TOKEN,
+    "GET /auth/me": me("caller"),
+    "GET /incidents": () => Response.json({ items: [incident] }),
+  });
+  const socket = await FakeSocket.next(1);
+  socket.say(PICTURE);
+  expect(await screen.findByText("6 min")).toBeTruthy();
+  const silent = { ...PICTURE.units[0], seen_seconds_ago: 45 };
+  socket.say({ ...PICTURE, units: [silent] });
+  expect(await screen.findByText(/No signal from the ambulance for 45 seconds/)).toBeTruthy();
+  expect(screen.queryByText("6 min")).toBeNull();
+});
+
 test("an ended session returns to sign in", async () => {
   let refreshes = 0;
   show(<App />, {
@@ -133,8 +300,8 @@ test("an ended session returns to sign in", async () => {
       refreshes += 1;
       return refreshes === 1 ? TOKEN(init) : new Response("{}", { status: 401 });
     },
-    "GET /auth/me": me("dispatcher"),
-    "GET /incidents": () => new Response("{}", { status: 401 }),
+    "GET /auth/me": me("admin"),
+    "GET /admin/users": () => new Response("{}", { status: 401 }),
   });
   expect(await screen.findByRole("heading", { name: "Sign in" })).toBeTruthy();
 });

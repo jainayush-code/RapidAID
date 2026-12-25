@@ -74,7 +74,7 @@ export function Select({ label, value, onChange, options }: SelectProps) {
 
 export function Card({ title, children }: { title?: string; children: ReactNode }) {
   return (
-    <section className="grid gap-4 rounded-lg border border-line bg-white p-5">
+    <section className="grid content-start gap-4 rounded-lg border border-line bg-white p-5">
       {title && <h2 className="text-lg font-semibold">{title}</h2>}
       {children}
     </section>

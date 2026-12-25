@@ -14,6 +14,10 @@ export type Hospital = Schemas["HospitalOut"];
 export type AuditEntry = Schemas["AuditOut"];
 export type BedType = Schemas["BedType"];
 export type Place = Schemas["Position"];
+export type LivePicture = Schemas["LivePicture"];
+export type LiveIncident = Schemas["LiveIncident"];
+export type LiveUnit = Schemas["LiveUnit"];
+export type LiveAlert = Schemas["LiveAlert"];
 
 export class ApiError extends Error {
   constructor(
@@ -31,6 +35,12 @@ let refreshing: Promise<boolean> | null = null;
 
 export function whenSignedOut(callback: () => void) {
   onSignedOut = callback;
+}
+
+/** For live connections, which send the token themselves. Null means: sign in again. */
+export async function tokenForSocket(renew: boolean): Promise<string | null> {
+  if ((renew || !accessToken) && !(await refresh())) onSignedOut();
+  return accessToken;
 }
 
 async function send(method: string, path: string, body?: unknown, headers?: HeadersInit) {
