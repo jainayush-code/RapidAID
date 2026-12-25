@@ -27,3 +27,25 @@ Write what you saw, the cause, the fix, and the test that now prevents it.
   towards the limit of 5.
 - **Fix:** only the copy that creates the incident counts, checked inside the same transaction.
 - **Test:** `test_simultaneous_retries_create_one_incident`.
+
+## 25 December 2026: stopping live tracking made the whole site hang
+
+- **Saw:** with the tracking container stopped, even a new page would not load, although the web
+  server was running and healthy.
+- **Cause:** each reconnecting screen made the web server look up the name of the missing
+  container, which takes seconds to fail. Node does name lookups and file reads on the same 4
+  threads, so pages waited behind the lookups.
+- **Fix:** more threads for the development server. The production server had a different form of
+  the same weakness, refusing to start if any service was missing, so it now looks names up per
+  request.
+- **Test:** `every screen recovers when live tracking restarts`, which also books a trip while
+  tracking is down.
+
+## 25 December 2026: a case that nobody could close
+
+- **Saw:** after a breakdown with the patient aboard, the case refused every cancel. It stayed
+  open for ever and kept taking new ambulances.
+- **Cause:** the rule "no cancelling once the patient has left" is right for callers, but it also
+  applied to dispatchers, who may know that someone else took the patient.
+- **Fix:** a dispatcher can close it. A caller still cannot.
+- **Test:** `test_only_a_dispatcher_can_close_a_case_with_the_patient_aboard`.

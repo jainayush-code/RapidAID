@@ -1,12 +1,22 @@
+import { execFileSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { type Browser, expect, type Page, test } from "@playwright/test";
 
 const PASSWORD = process.env.SEED_PASSWORD ?? "local-only-password";
 const PHONE = { width: 390, height: 844 };
+const DESK = { width: 1440, height: 900 };
+
+function compose(...command: string[]) {
+  const cwd = process.env.COMPOSE_DIR ?? "..";
+  execFileSync("docker", ["compose", ...command], { cwd, stdio: "ignore" });
+}
 
 /** Each person gets a separate browser, as they would in real life. */
 async function open(browser: Browser, viewport = PHONE): Promise<Page> {
-  const page = await (await browser.newContext({ viewport })).newPage();
+  const context = await browser.newContext({ viewport });
+  // OpenStreetMap's free servers are for people looking at maps, not for test runs.
+  await context.route("https://tile.openstreetmap.org/**", (route) => route.abort());
+  const page = await context.newPage();
   await page.goto("/");
   return page;
 }
@@ -30,7 +40,7 @@ async function newCaller(browser: Browser): Promise<Page> {
   return page;
 }
 
-async function sendSos(page: Page, note: string) {
+async function sendSos(page: Page, note = "") {
   await page.getByLabel(/Where are you/).selectOption("Central Station");
   for (const [question, answer] of [
     ["Is the person awake?", "No"],
@@ -71,7 +81,7 @@ test("a full trip, seen by everyone involved", async ({ browser }) => {
   const note = `note ${randomUUID()}`;
   await sendSos(caller, note);
   await expect(caller.getByText("Finding an ambulance")).toBeVisible();
-  await expect(caller.getByText("A-03")).toBeVisible();
+  await expect(caller.getByRole("definition").getByText("A-03")).toBeVisible();
 
   await driver.getByRole("button", { name: "Accept" }).click();
   await expect(caller.getByText("An ambulance is on the way")).toBeVisible();
@@ -82,9 +92,8 @@ test("a full trip, seen by everyone involved", async ({ browser }) => {
   await expect(patient.first()).toBeVisible();
   await expect(icu).toHaveValue(String(Number(before) - 1));
 
-  const dispatcher = await signIn(browser, "dispatcher", { width: 1280, height: 800 });
-  await dispatcher.getByRole("button", { name: "Why this unit?" }).first().click();
-  await expect(dispatcher.getByText("Advanced unit, close enough for a P1").first()).toBeVisible();
+  const dispatcher = await signIn(browser, "dispatcher", DESK);
+  await expect(dispatcher.getByText("Advanced unit, close enough for a P1")).toBeVisible();
 
   // A reload must not lose the trip, for the driver or the caller.
   await Promise.all([driver.reload(), caller.reload()]);
@@ -106,12 +115,12 @@ test("reject passes the call on, and cancel stops it", async ({ browser }) => {
   const [first, second] = [await signIn(browser, "driver6"), await signIn(browser, "driver9")];
   await goOnline(first);
   const caller = await newCaller(browser);
-  await sendSos(caller, "");
+  await sendSos(caller);
   await expect(first.getByRole("button", { name: "Reject" })).toBeVisible();
   await goOnline(second);
   await first.getByRole("button", { name: "Reject" }).click();
   await second.getByRole("button", { name: "Accept" }).click();
-  await expect(caller.getByText("A-09")).toBeVisible();
+  await expect(caller.getByRole("definition").getByText("A-09")).toBeVisible();
 
   await caller.getByRole("button", { name: "Cancel request" }).click();
   await caller.getByRole("button", { name: "Yes, cancel" }).click();
@@ -119,6 +128,71 @@ test("reject passes the call on, and cancel stops it", async ({ browser }) => {
   await expect(second.getByRole("heading", { name: "You are online" })).toBeVisible();
   await goOffline(first);
   await goOffline(second);
+});
+
+test("a breakdown mid-trip brings a replacement", async ({ browser }) => {
+  const [first, second] = [await signIn(browser, "driver12"), await signIn(browser, "driver15")];
+  await goOnline(first);
+  const caller = await newCaller(browser);
+  const dispatcher = await signIn(browser, "dispatcher", DESK);
+  await sendSos(caller);
+  await first.getByRole("button", { name: "Accept" }).click();
+  await expect(caller.getByText("until it reaches you")).toBeVisible();
+  await first.getByRole("button", { name: "I have arrived" }).click();
+  await first.getByRole("button", { name: "Leave for hospital" }).click();
+  await expect(first.getByText(/km left/)).toBeVisible();
+
+  await first.getByRole("button", { name: "Report a breakdown" }).click();
+  await first.getByRole("button", { name: "I cannot go on" }).click();
+  await expect(first.getByRole("heading", { name: "You are offline" })).toBeVisible();
+  await expect(caller.getByText(/Stay inside: another one is coming/)).toBeVisible();
+  await expect(caller.getByRole("button", { name: "Cancel request" })).toBeHidden();
+  await expect(dispatcher.getByText(/The unit broke down/).first()).toBeVisible();
+
+  // The patient is waiting, so the offer appears at once instead of "You are online".
+  await second.getByRole("button", { name: "Go online" }).click();
+  await second.getByRole("button", { name: "Accept" }).click();
+  await expect(second.getByText(/inside another ambulance that has stopped/)).toBeVisible();
+  await expect(caller.getByRole("definition").getByText("A-15")).toBeVisible();
+  await expect(dispatcher.getByText(/The unit broke down/)).toHaveCount(0);
+  for (const name of ["I have arrived", "Leave for hospital", "Patient handed over"]) {
+    await second.getByRole("button", { name }).click();
+  }
+  await expect(caller.getByText("Arrived at hospital")).toBeVisible();
+  await goOffline(second);
+});
+
+test("every screen recovers when live tracking restarts", async ({ browser }) => {
+  const driver = await signIn(browser, "driver18");
+  await goOnline(driver);
+  const caller = await newCaller(browser);
+  const dispatcher = await signIn(browser, "dispatcher", DESK);
+  await expect(dispatcher.getByText("Live", { exact: true })).toBeVisible();
+
+  compose("stop", "tracking");
+  await expect(dispatcher.getByText(/Connection lost/)).toBeVisible();
+  await sendSos(caller); // an SOS must not need the live map
+  await driver.getByRole("button", { name: "Accept" }).click();
+  await expect(caller.getByText("An ambulance is on the way")).toBeVisible();
+  await expect(caller.getByText(/Live updates paused/)).toBeVisible();
+
+  compose("start", "tracking");
+  await expect(dispatcher.getByText("Live", { exact: true })).toBeVisible({ timeout: 30_000 });
+  await expect(caller.getByText("until it reaches you")).toBeVisible();
+  await expect(driver.getByText(/km left/)).toBeVisible();
+
+  // The dispatcher takes the unit off the trip, and its driver is told.
+  const queue = dispatcher.getByRole("listitem").getByRole("button", { name: /^P1 #/ });
+  await queue.last().click(); // the newest P1, in case others are open
+  await dispatcher.getByRole("button", { name: "Replace this unit" }).click();
+  await dispatcher.getByLabel(/Why replace/).fill("Road is closed");
+  await dispatcher.getByRole("button", { name: "Replace", exact: true }).click();
+  await expect(driver.getByText(/That call is no longer yours/)).toBeVisible();
+  await expect(caller.getByText("Sending another ambulance")).toBeVisible();
+  await caller.getByRole("button", { name: "Cancel request" }).click();
+  await caller.getByRole("button", { name: "Yes, cancel" }).click();
+  await expect(caller.getByText("Request cancelled")).toBeVisible();
+  await goOffline(driver);
 });
 
 test("an admin adds a hospital, its staff, a driver and a unit", async ({ browser }) => {
