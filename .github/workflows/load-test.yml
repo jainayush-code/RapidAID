@@ -23,7 +23,7 @@ jobs:
         with: { fetch-depth: 0 }
       - name: The backend as it was before
         if: env.BEFORE != ''
-        env: { API_PROCESSES: "1" }
+        env: { API_PROCESSES: "1", SOS_LANE: "no" }
         run: |
           rm -rf backend && git checkout "$BEFORE" -- backend
           python3 load-tests/run.py --sos "$SOS" --save before --why
@@ -38,5 +38,5 @@ jobs:
             echo "::notice title=$(basename "$file" .json)::$(tr -d '\n ' < "$file")"
           done
       - if: always()
-        uses: actions/upload-artifact@v5
+        uses: actions/upload-artifact@v6
         with: { name: load-test-results, path: load-tests/results }

@@ -28,6 +28,10 @@ COMPOSE += ["-f", str(HERE / "compose.yml"), "--project-directory", str(HERE.par
 PORTS = {"WEB_PORT": "15173", "API_PORT": "18000", "DB_PORT": "15432", "REDIS_PORT": "16379"}
 SERVICES = ["db", "redis", "kafka", "api", "dispatcher", "relay", "notifications", "analytics"]
 SERVICES += ["tracking"]
+# Versions from before phase 4 had no separate process for SOS requests.
+SOS_LANE = os.environ.get("SOS_LANE", "yes") == "yes"
+if SOS_LANE:
+    SERVICES.append("sos")
 
 ACTIVE = "status IN ('offered', 'accepted')"
 # Each query lists what breaks the rule, so an empty answer means the rule held.
@@ -155,7 +159,15 @@ def measure(sos: int, seconds: int) -> dict[str, object]:
         [
             *(*COMPOSE, "run", "--rm", "--no-deps", "-T", "--user", "0"),
             *("-v", f"{HERE.resolve()}:/scripts", "-e", f"SOS_PER_SECOND={sos}"),
-            *("-e", f"SECONDS={seconds}", "k6", "run", "--quiet", "--no-color"),
+            *("-e", f"SECONDS={seconds}"),
+            *(
+                "-e",
+                f"SOS_HOST={'sos' if SOS_LANE else 'api'}",
+                "k6",
+                "run",
+                "--quiet",
+                "--no-color",
+            ),
             "/scripts/city.js",
         ],
         env=os.environ | PORTS,
@@ -196,6 +208,7 @@ def measure(sos: int, seconds: int) -> dict[str, object]:
         "positions_per_second": round(metrics["position_answers"]["count"] / total),
         "reconnections": metrics.get("reconnections", {}).get("count", 0),
         "map_freshness_ms": spread("map_freshness"),
+        "busy_answers_to_drivers": metrics.get("busy_answers", {}).get("count", 0),
         "trip_steps_failed": metrics.get("trip_steps_ok", {}).get("fails", 0),
         "cpu_percent_of_one_core": {
             name: round(sorted(values)[len(values) // 2]) for name, values in sorted(cpu.items())

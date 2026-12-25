@@ -10,6 +10,17 @@
 		Content-Security-Policy "default-src 'self'; img-src 'self' data: blob: https://tile.openstreetmap.org; connect-src 'self' https://tile.openstreetmap.org; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"
 		-Server
 	}
+	# If the SOS process is down, the main API takes over. Sending a request twice is safe,
+	# because each one carries its own key.
+	@sos {
+		method POST
+		path /api/v1/incidents
+	}
+	reverse_proxy @sos sos:8000 api:8000 {
+		lb_policy first
+		lb_try_duration 3s
+		fail_duration 10s
+	}
 	@api path /api/* /health/*
 	reverse_proxy @api api:8000
 	reverse_proxy /ws/* tracking:8001

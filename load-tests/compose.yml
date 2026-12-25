@@ -8,7 +8,8 @@ services:
     command: >
       sh -c "alembic upgrade head && python -m app.seed &&
       exec uvicorn app.main:create_app --factory --host 0.0.0.0 --port 8000"
-    environment: { LOAD_TEST: "yes", WEB_CONCURRENCY: "${API_PROCESSES:-4}" }
+    environment: { LOAD_TEST: "yes", WEB_CONCURRENCY: "${API_PROCESSES:-3}" }
+  sos: { build: { target: production } }
   dispatcher: { build: { target: production } }
   relay: { build: { target: production } }
   notifications: { build: { target: production } }

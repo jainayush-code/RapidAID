@@ -29,7 +29,7 @@ umask 077
   echo "DEMO_PASSWORD=welcome-to-rapidaid"  # shown to every visitor on purpose
 } > /run/rapidaid.env
 
-live() { docker compose --env-file /run/rapidaid.env -f docker-compose.yml -f infra/live/compose.yml --profile demo "$@"; }
+live() { docker compose --env-file /run/rapidaid.env -f docker-compose.yml -f infra/live/compose.yml --profile demo --profile sos "$@"; }
 live build
 live up -d --wait --wait-timeout 300 --remove-orphans
 docker image prune -f >/dev/null

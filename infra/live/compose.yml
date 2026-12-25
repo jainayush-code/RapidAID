@@ -37,6 +37,9 @@ services:
       WEB_CONCURRENCY: "2"  # as many as the server has processors
       # Believe the visitor's address that Caddy passes on. Nothing else can reach this port.
       FORWARDED_ALLOW_IPS: "*"
+  sos:
+    <<: *program
+    environment: { <<: *secrets, FORWARDED_ALLOW_IPS: "*" }
   dispatcher: *program
   relay: *program
   notifications: *program

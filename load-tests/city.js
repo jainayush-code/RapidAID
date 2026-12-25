@@ -7,6 +7,7 @@ import { Counter, Rate, Trend } from "k6/metrics";
 import { WebSocket } from "k6/websockets";
 
 const API = "http://api:8000/api/v1";
+const SOS = `http://${__ENV.SOS_HOST || "sos"}:8000/api/v1`;
 const LIVE = "ws://tracking:8001/ws";
 const RATE = Number(__ENV.SOS_PER_SECOND || 50);
 const SECONDS = Number(__ENV.SECONDS || 60);
@@ -25,6 +26,7 @@ const freshness = new Trend("map_freshness", true);
 const reports = new Counter("position_reports");
 const answered = new Counter("position_answers");
 const tripSteps = new Rate("trip_steps_ok");
+const busyAnswers = new Counter("busy_answers");
 const reconnected = new Counter("reconnections");
 
 export const options = {
@@ -77,7 +79,7 @@ export function sos() {
     bleeding: "no",
     kind: ["illness", "injury", "accident", "chest_pain"][n % 4],
   };
-  const reply = http.post(`${API}/incidents`, JSON.stringify(body), {
+  const reply = http.post(`${SOS}/incidents`, JSON.stringify(body), {
     headers: { ...headers(callers[n % callers.length]), "Idempotency-Key": `load-test-key-${n}-0` },
     tags: { name: "sos" },
   });
@@ -102,11 +104,18 @@ function phone(index, endsAt) {
   async function drive() {
     if (busy) return;
     busy = true;
-    const ask = (method, path, body) =>
-      http.asyncRequest(method, `${API}${path}`, body ? JSON.stringify(body) : null, {
-        headers: headers(token),
-        tags: { name: path.replace(/\d+/g, "{id}") },
-      });
+    const ask = async (method, path, body) => {
+      const data = body ? JSON.stringify(body) : null;
+      for (let tries = 1; ; tries++) {
+        const reply = await http.asyncRequest(method, `${API}${path}`, data, {
+          headers: headers(token),
+          tags: { name: path.replace(/\d+/g, "{id}") },
+        });
+        if (reply.status < 500 || tries === 5) return reply;
+        busyAnswers.add(1);
+        await new Promise((resolve) => setTimeout(resolve, 1000)); // the driver taps again
+      }
+    };
     const trip = (await ask("GET", "/trips/current")).json();
     if (trip && trip.status === "offered") {
       const accepted = await ask("POST", `/trips/${trip.id}/accept`);

@@ -7,7 +7,7 @@ project="${COMPOSE_PROJECT_NAME:-rapidaid-live}"
 find_service() { docker ps -aq --filter "label=com.docker.compose.project=$project" --filter "label=com.docker.compose.service=$1"; }
 db="$(find_service db)"
 programs=()
-for name in api dispatcher relay notifications analytics tracking demo; do
+for name in api sos dispatcher relay notifications analytics tracking demo; do
   id="$(find_service "$name")"
   [ -z "$id" ] || programs+=("$id")
 done
