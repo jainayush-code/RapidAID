@@ -11,9 +11,12 @@ visitor --HTTPS--> Caddy --> web, API, tracking --> PostgreSQL, Redis, Kafka
 
 ## What it costs
 
-About 40 US dollars a month in Mumbai when this was written: most of it for the t3.medium server,
-the rest for its disk and address. Check the current price in the AWS calculator first. New AWS
-accounts may have free credits. `terraform destroy` ends all of it.
+About 23 US dollars a month in Mumbai when this was written: two thirds of it for the t3.small
+server, the rest for its disk and address. Check the current price in the AWS calculator first. New
+AWS accounts may have free credits. `terraform destroy` ends all of it.
+
+The programs use about 1.1 GB of the server's 2 GB. Building uses more, so the first start and each
+update are slow. If it struggles, add `-var instance_type=t3.medium` (about 40 dollars a month).
 
 ## Start it
 
@@ -26,7 +29,7 @@ terraform init
 terraform apply -var alert_email=YOU@example.com
 ```
 
-Read the plan before typing `yes`. After about 10 minutes the address it prints is live.
+Read the plan before typing `yes`. After about 15 minutes the address it prints is live.
 The certificate, secrets, tables and demo city are made on the first start.
 
 For your own domain, add `-var domain=demo.example.com` and point its A record at `server_ip`.

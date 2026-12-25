@@ -142,8 +142,11 @@ resource "aws_instance" "server" {
     encrypted   = true
   }
   metadata_options { http_tokens = "required" }
-  credit_specification { cpu_credits = "standard" } # slower when busy, never a surprise bill
-  lifecycle { ignore_changes = [ami, user_data] }   # a new Ubuntu must not replace the database
+  dynamic "credit_specification" {
+    for_each = startswith(var.instance_type, "t") ? [1] : [] # other types have no such setting
+    content { cpu_credits = "standard" }                     # slower when busy, never a surprise bill
+  }
+  lifecycle { ignore_changes = [ami, user_data] } # a new Ubuntu must not replace the database
   tags = { Name = "rapidaid" }
 }
 

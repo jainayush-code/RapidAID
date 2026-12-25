@@ -6,7 +6,7 @@ variable "alert_email" {
 variable "monthly_limit_usd" {
   description = "Alerts are sent at 50% and 100% of this. It does not stop the server"
   type        = string
-  default     = "45"
+  default     = "30"
 }
 
 variable "region" {
@@ -15,9 +15,9 @@ variable "region" {
 }
 
 variable "instance_type" {
-  description = "The system needs about 2 GB of memory, and more while it is being built"
+  description = "t3.small is in the AWS free plan. If it is too slow, change to t3.medium (4 GB)"
   type        = string
-  default     = "t3.medium"
+  default     = "t3.small"
 }
 
 variable "domain" {

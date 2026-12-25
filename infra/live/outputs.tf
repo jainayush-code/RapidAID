@@ -1,5 +1,5 @@
 output "address" {
-  description = "The first start takes about 10 minutes"
+  description = "The first start takes about 15 minutes"
   value       = "https://${local.site}"
 }
 
