@@ -1,79 +1,81 @@
-import { useQuery } from "@tanstack/react-query";
-import { fetchReadiness, type Readiness } from "./status";
+import { useQueryClient } from "@tanstack/react-query";
+import { useCallback, useEffect, useState } from "react";
+import { api, refresh, signOut, type User, whenSignedOut } from "./api";
+import { Admin } from "./pages/Admin";
+import { Caller } from "./pages/Caller";
+import { Dispatcher } from "./pages/Dispatcher";
+import { Driver } from "./pages/Driver";
+import { Hospital } from "./pages/Hospital";
+import { SignIn } from "./pages/SignIn";
+import { Button, Problem } from "./ui";
 
-const HEADLINE: Record<Readiness["status"], string> = {
-  ready: "All systems running",
-  degraded: "Running, but live positions are unavailable",
-  unavailable: "New requests cannot be saved",
-};
+type Session = "loading" | "signed out" | User;
 
-const TONE: Record<Readiness["status"], string> = {
-  ready: "text-good",
-  degraded: "text-warning",
-  unavailable: "text-critical",
-};
-
-function Part({ name, up }: { name: string; up: boolean }) {
-  return (
-    <li className="flex justify-between border-t border-line py-3">
-      <span>{name}</span>
-      <span className={up ? "text-good" : "font-semibold text-critical"}>
-        {up ? "Running" : "Down"}
-      </span>
-    </li>
-  );
-}
-
-function SystemStatus() {
-  const { data, isPending, isError } = useQuery({
-    queryKey: ["readiness"],
-    queryFn: fetchReadiness,
-    refetchInterval: 5000,
-    retry: false,
-  });
-
-  if (isPending) return <p role="status">Checking the system…</p>;
-  if (isError) {
-    return (
-      <p role="alert" className="font-semibold text-critical">
-        Cannot reach the API. Trying again every 5 seconds.
-      </p>
-    );
+function Home({ user }: { user: User }) {
+  switch (user.role) {
+    case "caller":
+      return <Caller />;
+    case "driver":
+      return <Driver />;
+    case "hospital":
+      return user.hospital_id === null ? null : <Hospital id={user.hospital_id} />;
+    case "dispatcher":
+      return <Dispatcher />;
+    case "admin":
+      return <Admin />;
   }
-  return (
-    <>
-      <p role="status" className={`mb-4 text-lg font-semibold ${TONE[data.status]}`}>
-        {HEADLINE[data.status]}
-      </p>
-      <ul>
-        <Part name="API" up />
-        <Part name="Database" up={data.database === "up"} />
-        <Part name="Live data (Redis)" up={data.redis === "up"} />
-      </ul>
-    </>
-  );
 }
 
 export function App() {
+  const queryClient = useQueryClient();
+  const [session, setSession] = useState<Session>("loading");
+  const [error, setError] = useState<Error | null>(null);
+
+  const load = useCallback(async () => setSession(await api.get<User>("/auth/me")), []);
+  const leave = useCallback(() => {
+    // The next person on this computer must not see this person's data.
+    queryClient.clear();
+    setSession("signed out");
+  }, [queryClient]);
+  const start = useCallback(async () => {
+    setError(null);
+    try {
+      if (await refresh()) await load();
+      else setSession("signed out");
+    } catch (problem) {
+      setError(problem as Error);
+    }
+  }, [load]);
+
+  useEffect(() => {
+    whenSignedOut(leave);
+    start();
+  }, [leave, start]);
+
+  const user = typeof session === "object" ? session : null;
+  const wide = user?.role === "admin" || user?.role === "dispatcher";
   return (
     <>
       <p className="bg-ink px-4 py-2 text-center text-sm text-white">
         Simulation only. In a real emergency, phone your local emergency number.
       </p>
-      <main className="mx-auto max-w-xl px-4 py-12">
-        <h1 className="text-3xl font-bold">RapidAid</h1>
-        <p className="mt-2 text-quiet">
-          The right ambulance, to the right patient, to the right hospital.
-        </p>
-        <section
-          aria-labelledby="status-title"
-          className="mt-8 rounded-lg border border-line bg-white p-6"
-        >
-          <h2 id="status-title" className="mb-3 text-sm text-quiet">
-            System status
-          </h2>
-          <SystemStatus />
-        </section>
+      <main className={`mx-auto grid gap-5 px-4 py-8 ${wide ? "max-w-4xl" : "max-w-lg"}`}>
+        <header className="flex items-center justify-between gap-4">
+          <h1 className="text-2xl font-bold">RapidAid</h1>
+          {user && (
+            <div className="flex min-w-0 items-center gap-3">
+              <span className="truncate text-sm text-quiet">{user.email}</span>
+              <Button className="shrink-0" onClick={() => signOut().then(leave, setError)}>
+                Sign out
+              </Button>
+            </div>
+          )}
+        </header>
+        <Problem error={error} />
+        {error && session === "loading" && <Button onClick={start}>Try again</Button>}
+        {session === "loading" && !error && <p role="status">Loading…</p>}
+        {session === "signed out" && <SignIn onDone={load} />}
+        {user && <Home user={user} />}
       </main>
     </>
   );

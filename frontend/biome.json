@@ -1,5 +1,14 @@
 {
-  "files": { "includes": ["**", "!dist", "!package-lock.json"] },
-  "formatter": { "indentStyle": "space", "lineWidth": 100 },
-  "css": { "parser": { "tailwindDirectives": true } }
+  "files": {
+    "includes": ["**", "!dist", "!package-lock.json", "!src/schema.d.ts"]
+  },
+  "formatter": {
+    "indentStyle": "space",
+    "lineWidth": 100
+  },
+  "css": {
+    "parser": {
+      "tailwindDirectives": true
+    }
+  }
 }

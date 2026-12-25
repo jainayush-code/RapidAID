@@ -9,7 +9,8 @@
     "dev": "vite --host",
     "build": "tsc --noEmit && vite build",
     "lint": "biome check .",
-    "test": "vitest run"
+    "test": "vitest run",
+    "types": "npx -y -p typescript@5 -p openapi-typescript@7 openapi-typescript ../backend/openapi.json -o src/schema.d.ts"
   },
   "dependencies": {
     "@tanstack/react-query": "^5.108.9",
