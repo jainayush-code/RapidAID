@@ -7,6 +7,8 @@ WORKDIR /srv
 COPY pyproject.toml uv.lock ./
 RUN uv sync --locked --no-dev
 ENV PATH="/srv/.venv/bin:$PATH"
+COPY alembic.ini ./
+COPY migrations ./migrations
 COPY app ./app
 RUN useradd --create-home appuser
 USER appuser
