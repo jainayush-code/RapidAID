@@ -36,6 +36,10 @@ FASTER_THAN_REAL = 6  # so that a visitor sees a whole trip in a few minutes
 MOST_OPEN_CASES = 8
 FEW_BEDS, REFILLED_BEDS = 3, 10
 ACCIDENT_PATIENTS = 15
+TOKEN_SECONDS = 13 * 60  # a little less than it is good for
+FIRST_WAIT, LONGEST_WAIT = 5.0, 300.0
+# Checking a password is slow on purpose. Twenty at once would stop a small server.
+one_at_a_time = asyncio.Lock()
 chance = random.Random()  # noqa: S311 - decides who calls next, not a secret
 
 
@@ -54,14 +58,20 @@ def step_towards(start: Point, end: Point, seconds: float) -> Point:
 
 class Person:
     def __init__(self, http: httpx2.AsyncClient, name: str) -> None:
-        self.http, self.name, self.token = http, name, ""
+        self.http, self.name = http, name
+        self.token, self.token_until = "", 0.0
 
     async def sign_in(self) -> None:
+        """Keeps the current sign-in while it lasts, also after a lost connection."""
+        if time.monotonic() < self.token_until:
+            return
         body = {"email": f"{self.name}@example.com", "password": os.environ["DEMO_PASSWORD"]}
-        reply = await self.http.post(f"{API}/auth/login", json=body)
+        async with one_at_a_time:
+            reply = await self.http.post(f"{API}/auth/login", json=body, timeout=60)
         if reply.status_code == 401:
             raise NoAccount(self.name)
         self.token = reply.raise_for_status().json()["access_token"]
+        self.token_until = time.monotonic() + TOKEN_SECONDS
 
     async def ask(self, method: str, path: str, body: Any = None, **headers: str) -> Any:
         """The answer, or None if it was refused: the city has moved on, so look again."""
@@ -73,6 +83,8 @@ class Person:
         )
         if reply.status_code in (404, 409):
             return None
+        if reply.status_code == 401:
+            self.token_until = 0.0
         return reply.raise_for_status().json() if reply.status_code != 204 else None
 
     async def shift(self) -> None:
@@ -185,7 +197,9 @@ class Calls(Person):
 
 async def forever(name: str, shift: Callable[[], Awaitable[None]]) -> None:
     await asyncio.sleep(chance.uniform(0, 5))  # not all at the same moment
+    wait = FIRST_WAIT
     while True:
+        started = time.monotonic()
         try:
             await shift()
         except NoAccount:
@@ -193,7 +207,11 @@ async def forever(name: str, shift: Callable[[], Awaitable[None]]) -> None:
             return
         except Exception as error:  # a restart or outage: carry on afterwards
             log.info("%s starts again after %s", name, type(error).__name__)
-            await asyncio.sleep(chance.uniform(3, 8))
+            # Wait twice as long after each quick failure, so that a struggling service gets
+            # the time to recover instead of more work.
+            quick = time.monotonic() - started < 60
+            wait = min(LONGEST_WAIT, wait * 2) if quick else FIRST_WAIT
+            await asyncio.sleep(chance.uniform(0.5, 1) * wait)
 
 
 async def main() -> None:

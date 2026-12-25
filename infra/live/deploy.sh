@@ -30,7 +30,9 @@ umask 077
 } > /run/rapidaid.env
 
 live() { docker compose --env-file /run/rapidaid.env -f docker-compose.yml -f infra/live/compose.yml --profile demo --profile sos "$@"; }
-live build
-live up -d --wait --wait-timeout 300 --remove-orphans
+# One after the other: a small server has the memory for one build at a time.
+live build api
+live build web
+live up -d --no-build --wait --wait-timeout 600 --remove-orphans
 docker image prune -f >/dev/null
 echo "Live at https://$SITE"

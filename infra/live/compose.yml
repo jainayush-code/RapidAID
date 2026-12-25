@@ -2,8 +2,12 @@
 # Every secret comes from the file that deploy.sh writes, and a missing one stops the start.
 name: rapidaid-live
 
+# One image for every backend program. `api` builds it, and the others only use it.
+x-image: &image rapidaid-live-backend
+
 x-program: &program
-  build: { target: production }
+  build: !reset null
+  image: *image
   volumes: !reset []
   restart: unless-stopped
   logging: { driver: json-file, options: { max-size: 10m, max-file: "3" } }
@@ -14,19 +18,31 @@ x-program: &program
     DATA_KEY: ${DATA_KEY:?}
     DEMO_PASSWORD: ${DEMO_PASSWORD:?}
     SEED_PASSWORD: !reset null
+    DISPATCH_INTERVAL_SECONDS: "1"
+
+# Each check starts a new Python, which is a lot for a small server to do every 5 seconds.
+x-check: &check
+  interval: 60s
+  timeout: 20s
+  start_period: 180s
+  start_interval: 5s
 
 services:
   db:
     environment: { POSTGRES_PASSWORD: "${POSTGRES_PASSWORD:?}" }
     ports: !reset []
+    healthcheck: *check
     restart: unless-stopped
   redis:
     ports: !reset []
+    healthcheck: *check
     restart: unless-stopped
-  kafka: { restart: unless-stopped }
+  kafka: { restart: unless-stopped, healthcheck: *check }
 
   api:
     <<: *program
+    build: !override { context: backend, target: production }
+    healthcheck: *check
     command: >
       sh -c "alembic upgrade head && python -m app.seed &&
       exec uvicorn app.main:create_app --factory --host 0.0.0.0 --port 8000"
@@ -34,7 +50,7 @@ services:
     environment:
       <<: *secrets
       ADMIN_PASSWORD: ${ADMIN_PASSWORD:?}
-      WEB_CONCURRENCY: "2"  # as many as the server has processors
+      WEB_CONCURRENCY: "1"  # beside the SOS process, on two shared processors
       # Believe the visitor's address that Caddy passes on. Nothing else can reach this port.
       FORWARDED_ALLOW_IPS: "*"
   sos:
@@ -47,6 +63,7 @@ services:
   demo: *program
   tracking:
     <<: *program
+    healthcheck: *check
     command: uvicorn app.tracking.main:create_app --factory --host 0.0.0.0 --port 8001
 
   web:
@@ -55,6 +72,7 @@ services:
     volumes: !reset []
     restart: unless-stopped
     healthcheck:
+      <<: *check
       test: !override ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/"]
 
   caddy:

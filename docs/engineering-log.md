@@ -111,3 +111,17 @@ Write what you saw, the cause, the fix, and the test that now prevents it.
 - **Fix:** beds are shared out in memory in the same strict order, before anything is booked.
 - **Test:** `test_the_last_bed_goes_to_the_most_urgent_case`. It fails without the fix.
 - **Lesson:** when work starts to run side by side, list everything it competes for.
+
+## 26 December 2026: live, and then too slow to answer
+
+- **Saw:** the first start on AWS succeeded, but minutes later the site answered "the database is
+  down". The database was fine.
+- **Cause:** small AWS servers save up credits for running at full speed. Building the programs,
+  eight times the same image, used them all, and AWS then took away 79% of the processor. All demo
+  drivers signed in together, which is slow on purpose, timed out, and tried again within
+  seconds. The retries kept the server too busy to recover.
+- **Fix:** one shared image, fewer health checks, and demo accounts that sign in one at a time,
+  keep their sign-in, and wait twice as long after each failure. The whole system now needs 18% of
+  one processor when nobody is visiting, below the 40% that such a server may always use.
+- **Test:** `test_demo_accounts_keep_their_sign_in_and_back_off`.
+- **Lesson:** "started" is not "working". And retrying quickly turns a slow moment into an outage.

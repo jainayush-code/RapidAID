@@ -1,9 +1,12 @@
+import asyncio
 import secrets
 
+import httpx2
 import pytest
 from fastapi.testclient import TestClient
 from pydantic import SecretStr
 
+from app import demo
 from app.demo import step_towards
 from app.dispatch.travel import estimate
 from app.identity.domain import Role
@@ -68,3 +71,34 @@ def test_demo_units_move_steadily_and_stop_at_the_goal() -> None:
         assert len(left) < 1000
     assert left == sorted(left, reverse=True) and left[-1] == 0
     assert step_towards(goal, goal, 2) == goal
+
+
+def test_demo_accounts_keep_their_sign_in_and_back_off(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("DEMO_PASSWORD", SHARED)
+    logins, naps = [], []
+
+    def answer(request: httpx2.Request) -> httpx2.Response:
+        logins.append(request.url.path)
+        return httpx2.Response(200, json={"access_token": "t"})
+
+    async def nap(seconds: float) -> None:
+        naps.append(seconds)
+        if len(naps) > 12:
+            raise asyncio.CancelledError
+
+    async def go() -> None:
+        async with httpx2.AsyncClient(transport=httpx2.MockTransport(answer)) as http:
+            person = demo.Person(http, "driver1")
+
+            async def shift() -> None:
+                await person.sign_in()
+                raise ConnectionError
+
+            with pytest.raises(asyncio.CancelledError):
+                await demo.forever("driver1", shift)
+
+    monkeypatch.setattr("asyncio.sleep", nap)
+    asyncio.run(go())
+    assert len(logins) == 1
+    assert all(5 <= nap <= 10 for nap in naps[1:2])
+    assert all(150 <= nap <= 300 for nap in naps[-4:])
