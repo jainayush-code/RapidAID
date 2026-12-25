@@ -67,3 +67,47 @@ Write what you saw, the cause, the fix, and the test that now prevents it.
 - **Saw:** the first dashboard showed sign-in taking up to 8 seconds while the computer was busy.
 - **Cause:** each password check uses 64 MB on purpose, and nothing limited how many ran at once.
 - **Fix:** at most 4 at a time. The rest wait, and other requests are not affected.
+
+## 26 December 2026: the first load test, and one query using the whole database
+
+- **Saw:** with 2,000 units or more, the first offer took over 40 seconds, and the database was
+  at full load.
+- **Cause:** the search for nearby units first listed all free units in a shared `WITH` step.
+  PostgreSQL copies the result of a step that is used twice, and the copy has no index. So every
+  search sorted all units, and compared them with each other to see which area would be empty.
+- **Fix:** find the nearest ten through the index first, and check only their surroundings. The
+  average search fell from 64 ms to 1.3 ms. An index on `assignments` was missing
+  too, and compiling queries (JIT) cost more than it saved.
+- **Lesson:** it was correct, readable, and fast enough with the 20 units of the demo city. Only
+  realistic amounts of data showed the problem.
+
+## 26 December 2026: a faster dispatcher made calls for help slower
+
+- **Saw:** after that fix every patient got a unit, but saving an SOS became several times slower.
+- **Cause:** more offers mean more drivers answering. Their taps and the calls for help waited in
+  one line, for the same process and the same database connections.
+- **Fix:** new requests for help have a process of their own. A busy fleet can now slow down only
+  itself. The main API takes over if that process stops.
+- **Lesson:** removing one limit moves the load to the next. Measure everything again after each
+  fix, not only the number you wanted to improve.
+
+## 26 December 2026: a fallback that did not work the first time
+
+- **Saw:** with the SOS process stopped, the web server answered "502" although the main API was
+  healthy and configured as the fallback.
+- **Cause:** two at once. Finding out that the first process was gone took longer than the time
+  allowed for trying again. And the second attempt had an empty body, because the first had
+  already used it up. The healthy API was then marked as broken as well.
+- **Fix:** a short limit for connecting, health checks, and keeping the body for a second attempt.
+  Sending twice is safe, because each request carries its own key.
+- **Test:** `infra/live/test-fallback.sh`, on every push.
+- **Lesson:** a fallback that has never been tried is a guess.
+
+## 26 December 2026: a minor case could take the last bed
+
+- **Saw:** after bookings of one round ran side by side, one test failed about hospitals.
+- **Cause:** units were still shared out in strict order, but beds were not. The last bed went to
+  whichever booking was quickest, so a P3 could take it from a P1.
+- **Fix:** beds are shared out in memory in the same strict order, before anything is booked.
+- **Test:** `test_the_last_bed_goes_to_the_most_urgent_case`. It fails without the fix.
+- **Lesson:** when work starts to run side by side, list everything it competes for.

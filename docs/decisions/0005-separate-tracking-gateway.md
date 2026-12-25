@@ -30,4 +30,5 @@ runs, scales and restarts alone.
 
 ## Revisit when
 
-Load tests in phase 4 show the picture taking a large part of its second to build or send.
+Building and sending the picture takes a large part of its second. In the load test, with 3,200
+units and up to 3,000 open incidents, there was still room.

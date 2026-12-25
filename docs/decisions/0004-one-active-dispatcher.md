@@ -29,5 +29,6 @@ could slip for a moment but nothing can be double booked. The tests race five at
 
 ## Revisit when
 
-Load tests in phase 4 show the queue growing while units are free. Surge mode, which matches a
-whole batch at once, should come before adding workers.
+Load tests show the queue growing while units are free. They did: see
+[note 8](0008-rounds-of-bookings.md), which keeps one dispatcher but lets it serve several cases at
+a time.

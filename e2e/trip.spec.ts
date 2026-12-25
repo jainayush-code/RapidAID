@@ -275,7 +275,7 @@ test("a dispatcher turns on surge mode and the next cases are matched together",
 
   const callers = [await newCaller(browser), await newCaller(browser)];
   for (const caller of callers) await sendSos(caller);
-  await expect(dispatcher.getByRole("heading", { name: "Incident queue (2)" })).toBeVisible();
+  await expect(dispatcher.getByText("Waiting 2")).toBeVisible();
   const driver = await signIn(browser, "driver3");
   await goOnline(driver);
   await expect(driver.getByRole("button", { name: "Accept" })).toBeVisible();

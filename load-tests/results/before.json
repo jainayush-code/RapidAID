@@ -1,0 +1,40 @@
+{
+  "sos_per_second": 50,
+  "seconds": 60,
+  "sos_saved": 3000,
+  "sos_refused_or_failed": 0,
+  "sos_not_sent_in_time": 0,
+  "sos_ms": {
+    "med": 9.6,
+    "p(95)": 77.0,
+    "max": 350.3
+  },
+  "first_offers": 2565,
+  "first_offer_ms": {
+    "med": 33206.8,
+    "p(95)": 64843.0,
+    "max": 68444.2
+  },
+  "positions_per_second": 496,
+  "reconnections": 0,
+  "map_freshness_ms": {
+    "med": 1133.5,
+    "p(95)": 1926.6,
+    "max": 1981
+  },
+  "busy_answers_to_drivers": 0,
+  "trip_steps_failed": 0,
+  "cpu_percent_of_one_core": {
+    "analytics": 5,
+    "api": 43,
+    "db": 103,
+    "dispatcher": 7,
+    "k6": 16,
+    "kafka": 5,
+    "notifications": 8,
+    "redis": 1,
+    "relay": 2,
+    "tracking": 31
+  },
+  "broken_rules": []
+}
