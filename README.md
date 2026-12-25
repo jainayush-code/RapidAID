@@ -19,11 +19,11 @@ tuning, on the same 4-processor machine:
 
 | In one busy minute | Target | Before | After |
 |---|---|---|---|
-| Calls for help saved, 95% within | 200 ms | 77 ms | **26 ms** |
-| First ambulance offered, 95% within | 2 s | 64.8 s | **356 ms** |
-| Age of the live map, 95% below | 2 s | 1.9 s | **1.7 s** |
-| Patients offered an ambulance | all | 2,565 of 3,000 | **3,001 of 3,001** |
-| Position reports handled per second | 500 | 496 | **497** |
+| Calls for help saved, 95% within | 200 ms | 41 ms | **21 ms** |
+| First ambulance offered, 95% within | 2 s | 68.1 s | **494 ms** |
+| Age of the live map, 95% below | 2 s | 1.8 s | **1.6 s** |
+| Patients offered an ambulance | all | 2,364 of 3,001 | **3,001 of 3,001** |
+| Position reports handled per second | 500 | 494 | **495** |
 | Double bookings | 0 | 0 | **0** |
 
 The worst problem was one query that could not use its index. [How it was found and
