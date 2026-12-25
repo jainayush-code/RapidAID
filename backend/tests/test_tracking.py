@@ -228,3 +228,20 @@ def test_a_failing_task_keeps_going(settings: Settings) -> None:
 
     asyncio.run(go())
     assert runs > 1
+
+
+def test_a_burst_of_reports_reaches_redis_and_an_outage_loses_none(live: TestClient) -> None:
+    assert live.portal
+    call, positions = live.portal.call, gateway(live).positions
+    working = positions.redis
+    positions.redis = Redis.from_url("redis://127.0.0.1:1")
+    for unit in range(1000):
+        positions.report(unit, 26.9, 75.8)
+    call(positions.share)  # fails, and rests
+    positions.report(7, 27.0, 75.8)  # newer than the one that could not be sent
+    positions.redis, positions.resting_until = working, 0.0
+    call(positions.share)
+    positions.heard.clear()  # as after a restart: only Redis remembers
+    found = call(positions.latest)
+    assert len(found) == 1000
+    assert found[7].latitude == 27.0

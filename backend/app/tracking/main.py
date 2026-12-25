@@ -37,6 +37,7 @@ from app.tracking.positions import Positions
 
 log = logging.getLogger("app.tracking")
 PICTURE_SECONDS = 1.0
+SHARE_SECONDS = 0.5
 SAVE_SECONDS = 5.0
 SIGN_IN_SECONDS = 5.0
 SEND_SECONDS = 5.0  # a screen that cannot keep up is dropped; it will reconnect
@@ -70,14 +71,20 @@ class Gateway:
         self.watchers: dict[WebSocket, User] = {}
         self.drivers: dict[int, set[WebSocket]] = {}
 
-    async def sign_in(self, socket: WebSocket, *roles: Role) -> tuple[User, float] | None:
-        """The token is the first message, so it never appears in an address or a log."""
+    async def sign_in(
+        self, socket: WebSocket, *roles: Role
+    ) -> tuple[User, float, int | None] | None:
+        """The user, how long the token lasts, and a driver's unit. The token is the first
+        message, so it never appears in an address or a log."""
         await socket.accept()
         try:
             message = await asyncio.wait_for(socket.receive_text(), SIGN_IN_SECONDS)
             token = SignIn.model_validate_json(message).token
             async with self.sessions() as session:
                 user, ends = await user_from_token(session, token, self.settings)
+                unit_id = await session.scalar(
+                    select(Ambulance.id).where(Ambulance.driver_id == user.id)
+                )
         except (TimeoutError, ValidationError, InvalidToken):
             await socket.close(SIGN_IN_AGAIN)
             return None
@@ -89,17 +96,13 @@ class Gateway:
         if user.role not in roles:
             await socket.close(SIGN_IN_AGAIN)
             return None
-        return user, (ends - datetime.now(UTC)).total_seconds()
+        return user, (ends - datetime.now(UTC)).total_seconds(), unit_id
 
     async def driver(self, socket: WebSocket) -> None:
         signed_in = await self.sign_in(socket, Role.DRIVER)
         if signed_in is None:
             return
-        user, seconds_left = signed_in
-        async with self.sessions() as session:
-            unit_id = await session.scalar(
-                select(Ambulance.id).where(Ambulance.driver_id == user.id)
-            )
+        user, seconds_left, unit_id = signed_in
         if unit_id is None:
             await socket.close(SIGN_IN_AGAIN)
             return
@@ -111,7 +114,7 @@ class Gateway:
                     report = Report.model_validate_json(await socket.receive_text())
                     if time.monotonic() - last >= SHORTEST_GAP_SECONDS:
                         last = time.monotonic()
-                        await self.positions.report(unit_id, report.latitude, report.longitude)
+                        self.positions.report(unit_id, report.latitude, report.longitude)
                     # An answer to every report lets the phone notice a dead connection.
                     await socket.send_text('{"received":true}')
         except TimeoutError:
@@ -128,7 +131,7 @@ class Gateway:
         signed_in = await self.sign_in(socket, Role.CALLER, Role.DISPATCHER)
         if signed_in is None:
             return
-        user, seconds_left = signed_in
+        user, seconds_left, _ = signed_in
         self.watchers[socket] = user
         try:
             async with asyncio.timeout(seconds_left):
@@ -192,6 +195,7 @@ class Gateway:
             for work, every in (
                 (self.send_picture, PICTURE_SECONDS),
                 (self.refresh_etas, PICTURE_SECONDS),
+                (self.positions.share, SHARE_SECONDS),
                 (self.positions.save, SAVE_SECONDS),
                 (self.pass_on_trip_changes, 1.0),
             )
@@ -204,6 +208,7 @@ class Gateway:
             await asyncio.gather(*tasks, return_exceptions=True)
             with contextlib.suppress(Exception):
                 await self.positions.save()  # nothing heard before a restart is lost
+            await self.positions.share()
             await self.travel.close()
             await self.redis.aclose()
             await self.engine.dispose()

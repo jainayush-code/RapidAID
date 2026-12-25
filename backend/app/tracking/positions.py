@@ -1,8 +1,8 @@
 """Latest unit positions: Redis for the live map, PostgreSQL for dispatch.
 
-Every report goes to Redis at once. The database gets one batched update every few
-seconds, because 2,000 units reporting every 4 seconds would otherwise be 500 writes a
-second to the table that bookings lock.
+Reports are collected here first. Redis gets them twice a second in one message: with one
+message each, a burst used up its connections. The database gets one update every few seconds,
+because 500 separate ones a second would hit the table that bookings lock.
 """
 
 import json
@@ -44,19 +44,28 @@ class Positions:
         self.redis = redis
         self.sessions = sessions
         self.unsaved: dict[int, Fix] = {}
+        self.unshared: dict[int, Fix] = {}
         # What this gateway heard itself, so its own map survives a Redis outage.
         self.heard: dict[int, Fix] = {}
         self.resting_until = 0.0
 
-    async def report(self, unit_id: int, latitude: float, longitude: float) -> None:
+    def report(self, unit_id: int, latitude: float, longitude: float) -> None:
         fix = Fix(latitude, longitude, datetime.now(UTC))
-        self.unsaved[unit_id] = self.heard[unit_id] = fix
-        if time.monotonic() < self.resting_until:
+        self.unsaved[unit_id] = self.unshared[unit_id] = self.heard[unit_id] = fix
+
+    async def share(self) -> None:
+        """Let other gateways, and this one after a restart, know what was heard."""
+        if not self.unshared or time.monotonic() < self.resting_until:
             return
-        value = json.dumps([latitude, longitude, fix.at.timestamp()])
+        batch, self.unshared = self.unshared, {}
+        values: dict[str, str] = {
+            str(unit_id): json.dumps([fix.latitude, fix.longitude, fix.at.timestamp()])
+            for unit_id, fix in batch.items()
+        }
         try:
-            await self.redis.hset(KEY, str(unit_id), value)
+            await self.redis.hset(KEY, mapping=values)  # type: ignore[arg-type]
         except Exception as error:
+            self.unshared = batch | self.unshared  # newer reports win
             self._rest(error)
 
     async def latest(self) -> dict[int, Fix]:
