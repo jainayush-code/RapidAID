@@ -125,3 +125,23 @@ Write what you saw, the cause, the fix, and the test that now prevents it.
   one processor when nobody is visiting, below the 40% that such a server may always use.
 - **Test:** `test_demo_accounts_keep_their_sign_in_and_back_off`.
 - **Lesson:** "started" is not "working". And retrying quickly turns a slow moment into an outage.
+
+## 26 December 2026: a result that was too good
+
+- **Saw:** the word list for danger signs missed almost nothing: 2 of 57 held-out serious calls.
+- **Cause:** the same person had written the calls and the list, and uses the same words for the
+  same things. Splitting the calls into two halves does not help against that.
+- **Fix:** a third group of calls that describe danger in a roundabout way, written before the list
+  was improved and never used for it. There the list misses 19 of 20, and raises 3 false alarms:
+  each is about someone who "had a stroke last year" and only needs a lift.
+- **Lesson:** before trusting a good number, ask who wrote the test.
+
+## 26 December 2026: a caller could lose the way back
+
+- **Saw:** while testing the linking of duplicates, a reload showed the caller an empty form instead
+  of "Mine is a different emergency".
+- **Cause:** the screen remembered in its own memory which closed request to show.
+- **Fix:** a request that was closed as a duplicate is shown until the caller closes it.
+- **Test:** `the choice survives a reload`.
+- **Lesson:** where a mistake could cost someone their ambulance, the way back must survive anything
+  the person does with their phone.

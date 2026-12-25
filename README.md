@@ -33,6 +33,11 @@ fixed](load-tests/README.md)
 - **Right equipment for the worst cases:** 50% of P1 patients are reached by an advanced
   ambulance within 15 minutes, against 22% when the nearest one is sent. Over 7,338 invented
   incidents. [All results, assumptions and limits](simulator/README.md)
+- **P1 patients reached sooner:** 90% within 19.5 minutes instead of 23.2, by calling a unit back
+  from a minor case when that saves at least 5 minutes. Minor cases wait 25 seconds longer.
+- **Fewer serious calls missed:** reading the caller's note, in English and Hindi, cuts missed serious
+  calls from 48 to 2 of 57. When danger is described indirectly it still misses 19 of 20.
+  [How this was measured, and why it flatters](docs/triage.md)
 - **Shorter waits after a major accident:** matching the whole queue at once cuts the average by
   4%. On an ordinary day it changes nothing.
 - **Any single part may fail:** six drills stop each one during a trip, on every push.
@@ -43,6 +48,9 @@ fixed](load-tests/README.md)
 |---|---|
 | The right unit, not just the nearest | Severity, road time, equipment and area coverage |
 | No double booking | Row locks, checked by 100 simultaneous requests for 20 units |
+| Second opinion | Danger signs in the note raise the severity, and never lower it. A language model can be added |
+| Duplicate reports | Suggested by place, time and words. A dispatcher decides, and the caller can undo it |
+| Diversion | A P1 may call back a unit from a minor case, under strict rules |
 | Surge mode | The whole queue is matched together, one urgency level at a time |
 | Live map and arrival times | A separate gateway sends one shared picture a second |
 | Breakdowns | The patient is queued again with the same bed; help goes to where they are |
@@ -60,8 +68,6 @@ Web app --HTTPS--> API ---------> PostgreSQL <--- Dispatcher (one active)
 
 On the live server, new requests for help have an API process of their own, so a busy fleet
 cannot hold them up.
-
-Next: a second opinion on severity from a language model, which may raise it but never lower it.
 
 ## Run it
 
@@ -103,6 +109,23 @@ docker compose -f docker-compose.yml -f docker-compose.monitoring.yml up --build
 
 Open http://localhost:3000 and choose **RapidAid operations**. To follow one request, copy the
 `X-Trace-Id` header of any API answer and search for it in Explore, under Tempo.
+
+### Add a language model
+
+Any service with the common chat interface works. Put its address, model and key into `.env`, a file
+that Git ignores, and start one more program. Notes are then sent to that service.
+
+```
+LLM_URL=https://.../v1
+LLM_MODEL=...
+LLM_KEY=...
+```
+
+```
+docker compose --profile model up --build
+```
+
+Without it, or when it is down, everything else works the same.
 
 ## Check it
 
