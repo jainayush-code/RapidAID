@@ -32,6 +32,7 @@ class NearbyHospital:
     latitude: float
     longitude: float
     has_specialty: bool
+    free_beds: int
 
 
 # Two steps, and each must be able to use the index of available units. Ordering by <-> walks
@@ -68,7 +69,8 @@ UNITS = text("""
 
 HOSPITALS = text("""
     SELECT hospitals.id, latitude, longitude,
-           coalesce(CAST(:specialty AS text) = ANY (specialties), true) AS has_specialty
+           coalesce(CAST(:specialty AS text) = ANY (specialties), true) AS has_specialty,
+           available
     FROM hospitals JOIN bed_inventory ON hospital_id = hospitals.id
     WHERE bed_type = :bed_type AND available > 0
     ORDER BY has_specialty DESC,

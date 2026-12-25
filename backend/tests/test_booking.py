@@ -284,6 +284,23 @@ def test_cases_served_side_by_side_still_go_in_order(city: City) -> None:
     assert served == [serious[3], *urgent]
 
 
+def test_the_last_bed_goes_to_the_most_urgent_case(city: City) -> None:
+    """Booked side by side in one round, many times over, so that luck cannot hide a mistake."""
+    near = city.add_hospital("Near", beds=0, bed="icu")
+    city.add_hospital("Far", beds=100, bed="icu", north=0.05)
+    for n in range(8):
+        city.add_unit(f"unit{n}", north=n / 100)
+    for _ in range(5):
+        city.sql("UPDATE bed_inventory SET available = 1 WHERE hospital_id = :id", id=near)
+        minor = [city.sos(kind="chest_pain") for _ in range(6)]  # P2, also needs intensive care
+        urgent = city.sos(breathing="no")
+        city.dispatch()
+        assert city.show(urgent)["hospital"] == "Near"
+        assert {city.show(one)["hospital"] for one in minor} == {"Far"}
+        for one in (*minor, urgent):
+            city.client.post(f"/api/v1/incidents/{one}/cancel", headers=city.staff)
+
+
 def test_a_unit_given_to_another_case_is_explained(city: City) -> None:
     city.add_unit("near")
     city.add_unit("far", north=0.02)

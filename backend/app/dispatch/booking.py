@@ -7,6 +7,7 @@ everything again, because the world may have changed while we were choosing.
 
 import asyncio
 import time
+from collections import Counter
 from collections.abc import Awaitable, Mapping, Sequence
 from dataclasses import asdict, dataclass, field
 from datetime import UTC, datetime, timedelta
@@ -26,6 +27,7 @@ from app.dispatch.matching import (
     WaitingIncident,
     explain,
     one_by_one,
+    queue_order,
     why_not,
 )
 from app.dispatch.models import Assignment, BedHold, DispatchDecision
@@ -68,6 +70,7 @@ class Outcome(Enum):
 class Search:
     incident: Incident
     candidates: list[Candidate]
+    hospitals: list[repository.NearbyHospital]  # best first
     seconds: float
 
 
@@ -151,7 +154,8 @@ class Booker:
                 "ask for road times", continue_trace(incident.traceparent)
             ):
                 candidates = await self.measure(incident, units)
-            return Search(incident, candidates, time.perf_counter() - started)
+            hospitals = await self.rank_hospitals(incident)
+            return Search(incident, candidates, hospitals, time.perf_counter() - started)
 
         looked = await asyncio.gather(*(in_turn(look(one)) for one in incident_ids))
         results: dict[int, Outcome | Exception] = {}
@@ -184,19 +188,21 @@ class Booker:
             )
             return Choice(self.strategy.name, ranked, candidates, notes=notes)
 
+        in_order = [one.id for one in queue_order(queue) if one.id in matched]
+        beds = share_beds([searches[one] for one in in_order])
         booked = await asyncio.gather(
-            *(in_turn(self.book(searches[one], choice(one))) for one in matched)
+            *(in_turn(self.book(searches[one], choice(one), beds[one])) for one in matched)
         )
         return results | dict(zip(matched, booked, strict=True))
 
-    async def book(self, search: Search, choice: Choice) -> Outcome:
+    async def book(self, search: Search, choice: Choice, hospitals: Sequence[int]) -> Outcome:
         incident = search.incident
         with tracer.start_as_current_span(
             "book a unit", continue_trace(incident.traceparent)
         ) as span:
             span.set_attribute("incident.id", incident.id)
             started = time.perf_counter()
-            outcome = await self._book_choice(incident, choice)
+            outcome = await self._book_choice(incident, choice, hospitals)
             span.set_attribute("outcome", outcome.name.lower())
             seconds = search.seconds + time.perf_counter() - started
             booking_seconds.record(seconds, {"outcome": outcome.name.lower()})
@@ -212,10 +218,9 @@ class Booker:
             for unit, seconds in zip(units, times, strict=True)
         ]
 
-    async def _book_choice(self, incident: Incident, choice: Choice) -> Outcome:
-        with tracer.start_as_current_span("rank hospitals"):
-            hospitals = await self.rank_hospitals(incident)
-
+    async def _book_choice(
+        self, incident: Incident, choice: Choice, hospitals: Sequence[int]
+    ) -> Outcome:
         with tracer.start_as_current_span("booking transaction"):
             async with self.sessions() as session:
                 outcome, driver_id = await self._book(session, incident.id, choice, hospitals)
@@ -227,17 +232,20 @@ class Booker:
         await self.live.trip_changed(driver_id)
         return outcome
 
-    async def rank_hospitals(self, incident: Incident) -> list[int]:
-        """Hospitals with a free bed: right specialty first, then shortest road time."""
+    async def rank_hospitals(self, incident: Incident) -> list[repository.NearbyHospital]:
+        """Hospitals with a free bed: right specialty first, then shortest road time.
+        None if the patient already has a bed, from an earlier unit."""
         place = (incident.latitude, incident.longitude)
         specialty = specialty_needed(Kind(incident.kind))
         async with self.sessions() as session:
+            if await held_bed(session, incident.id):
+                return []
             found = await repository.nearby_hospitals(session, incident.bed_type, specialty, place)
         times = await self.travel.from_one(place, [(h.latitude, h.longitude) for h in found])
         ranked = sorted(
             zip(found, times, strict=True), key=lambda pair: (not pair[0].has_specialty, pair[1])
         )
-        return [hospital.id for hospital, _ in ranked]
+        return [hospital for hospital, _ in ranked]
 
     async def _book(
         self,
@@ -314,9 +322,25 @@ class Booker:
             locked = await lock_incident(session, incident_id)
             if locked is None or locked.status not in NEEDS_BED:
                 return False
-            held = await hold_bed(session, locked, hospitals)
+            held = await hold_bed(session, locked, [hospital.id for hospital in hospitals])
             await session.commit()
             return held
+
+
+def share_beds(searches: Sequence[Search]) -> dict[int, list[int]]:
+    """Hospitals each case may try, best first. The cases must be in the order they are served.
+
+    Bookings of one round run side by side, so without this the last bed would go to whichever
+    booking happened to be quickest, and that could be a P3 ahead of a P1.
+    """
+    promised: Counter[tuple[int, str]] = Counter()
+    result = {}
+    for search in searches:
+        bed = search.incident.bed_type
+        left = [h.id for h in search.hospitals if promised[h.id, bed] < h.free_beds]
+        promised.update((hospital, bed) for hospital in left[:1])
+        result[search.incident.id] = left
+    return result
 
 
 def waiting_now(incident: Incident) -> WaitingIncident:
