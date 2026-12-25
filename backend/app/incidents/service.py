@@ -38,8 +38,10 @@ async def save_sos(
     longitude: float,
     note: str | None,
     within_limit: Callable[[], Awaitable[bool]],
-) -> Incident:
-    """Save once per key, however many copies of the request arrive together.
+) -> tuple[Incident, bool]:
+    """The incident, and whether this request is the one that created it.
+
+    Save once per key, however many copies of the request arrive together.
 
     Copies wait here for the first one to finish. Only the copy that creates the incident
     counts towards the limit, so a retry is never refused.
@@ -59,20 +61,21 @@ async def save_sos(
             traceparent=current_traceparent(),
         )
         .on_conflict_do_nothing(index_elements=["caller_id", "idempotency_key"])
-        .returning(Incident.id)
+        .returning(Incident)
     )
     if created is not None and not await within_limit():
         await session.rollback()
         raise TooManyRequests
     if created is not None:
-        saved = await session.get_one(Incident, created)
-        emit(session, saved, EventType.INCIDENT_REQUESTED)
+        emit(session, created, EventType.INCIDENT_REQUESTED)
     await session.commit()
+    if created is not None:
+        return created, True
     incident = await repository.by_key(session, caller_id, key)
-    assert incident is not None  # noqa: S101 - just inserted, or it already existed
+    assert incident is not None  # noqa: S101 - it already existed
     if incident.request_digest != request_digest:
         raise KeyReused
-    return incident
+    return incident, False
 
 
 async def reassign(session: AsyncSession, incident_id: int, user: User, reason: str) -> int | None:

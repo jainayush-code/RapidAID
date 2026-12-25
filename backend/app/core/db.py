@@ -4,8 +4,25 @@ from typing import Annotated
 import asyncpg
 from fastapi import Depends, Request
 from sqlalchemy.exc import DBAPIError, InterfaceError, OperationalError
-from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.exc import TimeoutError as NoFreeConnection
+from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, create_async_engine
 from sqlalchemy.orm import DeclarativeBase
+
+from app.core.config import Settings
+
+
+def connect(settings: Settings, connections: int = 5) -> AsyncEngine:
+    """The same careful settings for every program."""
+    return create_async_engine(
+        str(settings.database_url),
+        pool_pre_ping=True,
+        pool_size=connections,
+        max_overflow=5,
+        # Too busy: say so quickly. A caller who waits 30 seconds for an error has lost them.
+        pool_timeout=5,
+        # Compiling a query helps long reports. Here it only slowed down short ones.
+        connect_args={"server_settings": {"jit": "off"}},
+    )
 
 
 def is_outage(error: BaseException) -> bool:
@@ -17,6 +34,7 @@ def is_outage(error: BaseException) -> bool:
         OSError  # includes refused connections, unknown hosts and timeouts
         | InterfaceError
         | OperationalError
+        | NoFreeConnection
         | asyncpg.PostgresConnectionError
         | asyncpg.OperatorInterventionError,  # shutting down, or still starting
     )

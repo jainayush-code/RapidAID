@@ -3,12 +3,13 @@ from contextlib import asynccontextmanager
 
 from fastapi import APIRouter, FastAPI
 from redis.asyncio import Redis
-from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
+from sqlalchemy.ext.asyncio import async_sessionmaker
 
 from app import admin
 from app.analytics import api as analytics
 from app.core import health
 from app.core.config import Settings, get_settings
+from app.core.db import connect
 from app.core.errors import add_error_handlers
 from app.core.limits import RateLimiter
 from app.core.live import Live
@@ -33,9 +34,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         configure_logging(config.log_level)
         app.state.settings = config
-        app.state.engine = create_async_engine(
-            str(config.database_url), pool_pre_ping=True, pool_size=20
-        )
+        app.state.engine = connect(config, connections=10)
         app.state.sessions = async_sessionmaker(app.state.engine, expire_on_commit=False)
         app.state.redis = Redis.from_url(str(config.redis_url))
         app.state.live = Live(app.state.redis)

@@ -34,29 +34,36 @@ class NearbyHospital:
     has_specialty: bool
 
 
-# Ordering by <-> lets PostgreSQL walk the location index instead of sorting every unit.
+# Two steps, and each must be able to use the index of available units. Ordering by <-> walks
+# that index outwards from the patient and stops after `how_many`. Only for those few units is
+# the area around them searched. Naming the free units once in a shared WITH looks tidier, but
+# PostgreSQL then copies all of them first and has no index on the copy: 100 times slower.
 UNITS = text("""
-    WITH free AS (
-        SELECT * FROM ambulances WHERE status = 'available' AND last_seen_at >= :seen_since
-    ), here AS (
-        SELECT ST_SetSRID(ST_MakePoint(:longitude, :latitude), 4326)::geography AS point
+    WITH near AS MATERIALIZED (
+        SELECT id, registration, equipment, latitude, longitude, location,
+               location <-> CAST(ST_SetSRID(ST_MakePoint(:longitude, :latitude), 4326)
+                                 AS geography) AS metres
+        FROM ambulances unit
+        WHERE status = 'available' AND last_seen_at >= :seen_since
+          AND (NOT :advanced_only OR equipment = 'advanced')
+          AND NOT EXISTS (
+              SELECT FROM assignments refused
+              WHERE refused.incident_id = :incident_id AND refused.ambulance_id = unit.id
+                AND (refused.status = 'failed'
+                     OR (refused.status = 'rejected'
+                         AND NOT (:ask_again AND refused.created_at < now() - interval '1 minute')))
+          )
+        ORDER BY location <-> CAST(ST_SetSRID(ST_MakePoint(:longitude, :latitude), 4326)
+                                   AS geography)
+        LIMIT :how_many
     )
-    SELECT unit.id, unit.registration, unit.equipment, unit.latitude, unit.longitude,
+    SELECT id, registration, equipment, latitude, longitude,
            NOT EXISTS (
-               SELECT FROM free other
-               WHERE other.id <> unit.id AND ST_DWithin(other.location, unit.location, :area)
+               SELECT FROM ambulances other
+               WHERE other.status = 'available' AND other.last_seen_at >= :seen_since
+                 AND other.id <> near.id AND ST_DWithin(other.location, near.location, :area)
            ) AS leaves_area_empty
-    FROM free unit, here
-    WHERE (NOT :advanced_only OR unit.equipment = 'advanced')
-      AND NOT EXISTS (
-          SELECT FROM assignments refused
-          WHERE refused.incident_id = :incident_id AND refused.ambulance_id = unit.id
-            AND (refused.status = 'failed'
-                 OR (refused.status = 'rejected'
-                     AND NOT (:ask_again AND refused.created_at < now() - interval '1 minute')))
-      )
-    ORDER BY unit.location <-> here.point
-    LIMIT :how_many
+    FROM near ORDER BY metres
 """)
 
 HOSPITALS = text("""

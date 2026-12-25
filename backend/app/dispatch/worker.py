@@ -16,11 +16,11 @@ from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import (
     AsyncSession,
     async_sessionmaker,
-    create_async_engine,
 )
 
 import app.models  # noqa: F401 - see that file
 from app.core.config import get_settings
+from app.core.db import connect
 from app.core.leader import DISPATCHER, lead_forever
 from app.core.live import Live
 from app.core.logging import configure_logging
@@ -33,7 +33,7 @@ from app.core.telemetry import (
 )
 from app.dispatch import trips
 from app.dispatch.alerts import update_alerts
-from app.dispatch.booking import BED_HOLD, NEEDS_BED, SURGE_GROUP, Booker, Outcome
+from app.dispatch.booking import BED_HOLD, NEEDS_BED, ROUND, Booker, Outcome
 from app.dispatch.matching import PriorityAware, WaitingIncident, queue_order
 from app.dispatch.models import (
     Assignment,
@@ -52,6 +52,7 @@ from app.incidents.models import Incident
 
 log = logging.getLogger("app.dispatcher")
 BATCH = 500
+ROUNDS = 10  # then look after offers, beds and alerts before serving more
 RETIRE_AFTER = timedelta(minutes=5)
 RETRY_AFTER_ERROR = timedelta(seconds=5)
 
@@ -115,27 +116,25 @@ class Dispatcher:
             )
 
     async def serve_queue(self) -> None:
-        waiting = await self.waiting()
         async with self.sessions() as session:
             surge = await surge_is_on(session)
-        if surge and len(waiting) > 1:
-            if await self.any_unit_free():
-                offered = await self.booker.match_queue([i.id for i in waiting[:SURGE_GROUP]])
-                log.info("surge round", extra={"fields": {"offered": offered}})
-            return
-        for incident in waiting:
-            try:
-                outcome = await self.booker.find_unit(incident.id)
-            except Exception:
-                log.exception("dispatch failed for incident %s", incident.id)
-                await self.postpone(incident.id)
-                continue
-            if outcome == Outcome.OFFERED:
-                log.info("unit offered", extra={"fields": {"incident": incident.id}})
-            elif outcome == Outcome.NO_UNIT and not await self.any_unit_free():
-                # Stop here, so a unit that frees up now goes to the front of the queue
-                # and not to whichever case we happen to have reached.
+        tried: set[int] = set()
+        for _ in range(ROUNDS):
+            # Read again before each round, so a P1 that has just arrived goes next.
+            waiting = [i.id for i in await self.waiting() if i.id not in tried][:ROUND]
+            # With no free unit, stop. The next one to free up then goes to the front of the
+            # queue, and not to whichever case we happen to have reached.
+            if not waiting or not await self.any_unit_free():
                 return
+            tried.update(waiting)
+            results = await self.booker.serve(waiting, surge=surge and len(waiting) > 1)
+            for incident_id, result in results.items():
+                if isinstance(result, Exception):
+                    log.error("dispatch failed for incident %s", incident_id, exc_info=result)
+                    await self.postpone(incident_id)
+            offered = [one for one, result in results.items() if result == Outcome.OFFERED]
+            if offered:
+                log.info("units offered", extra={"fields": {"incidents": offered}})
 
     async def any_unit_free(self) -> bool:
         query = text(
@@ -251,7 +250,7 @@ async def main() -> None:
     settings = get_settings()
     configure_telemetry("dispatcher", settings)
     configure_logging(settings.log_level)
-    engine = create_async_engine(str(settings.database_url), pool_pre_ping=True)
+    engine = connect(settings)
     sessions = async_sessionmaker[AsyncSession](engine, expire_on_commit=False)
     travel = TravelTimes(str(settings.osrm_url) if settings.osrm_url else None)
     live = Live(Redis.from_url(str(settings.redis_url)))

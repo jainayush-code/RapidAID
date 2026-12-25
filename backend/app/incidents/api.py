@@ -93,7 +93,7 @@ async def send_sos(
 
     severity = triage(body.awake, body.breathing, body.bleeding, body.kind)
     try:
-        incident = await service.save_sos(
+        incident, created = await service.save_sos(
             session,
             caller_id=user.id,
             key=idempotency_key,
@@ -110,6 +110,8 @@ async def send_sos(
         raise HTTPException(429, "Too many requests", headers={"Retry-After": "60"}) from None
     except service.KeyReused:
         raise HTTPException(409, "This key was already used for a different request") from None
+    if created:  # nothing has happened to it yet, so there is nothing to look up
+        return show(repository.TripView(incident, unit=None, hospital=None, replacing=False))
     return show(await find(session, user, incident.id))
 
 

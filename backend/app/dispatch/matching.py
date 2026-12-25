@@ -143,6 +143,22 @@ class PriorityAware:
         return sorted(candidates, key=key)
 
 
+def one_by_one(
+    strategy: Strategy,
+    incidents: Sequence[WaitingIncident],
+    candidates: Mapping[int, Sequence[Candidate]],
+) -> dict[int, Candidate]:
+    """Serve the queue in strict order: each case takes its best unit that is still left."""
+    chosen: dict[int, Candidate] = {}
+    used: set[int] = set()
+    for incident in queue_order(incidents):
+        left = [c for c in candidates[incident.id] if c.ambulance_id not in used]
+        if left:
+            chosen[incident.id] = best = strategy.rank(incident, left)[0]
+            used.add(best.ambulance_id)
+    return chosen
+
+
 NOT_SUITED = 100_000.0  # more than any travel time, so suitable units are used up first
 IMPOSSIBLE = 1e9
 

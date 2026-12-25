@@ -4,10 +4,11 @@ import asyncio
 
 from sqlalchemy import select
 from sqlalchemy.dialects.postgresql import insert
-from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 import app.models  # noqa: F401 - see that file
 from app.core.config import get_settings
+from app.core.db import connect
 from app.core.logging import configure_logging
 from app.core.telemetry import configure_telemetry
 from app.events.consumer import Handler, consume_forever
@@ -61,7 +62,7 @@ async def main() -> None:
     settings = get_settings()
     configure_telemetry(NAME, settings)
     configure_logging(settings.log_level)
-    engine = create_async_engine(str(settings.database_url), pool_pre_ping=True)
+    engine = connect(settings)
     sessions = async_sessionmaker(engine, expire_on_commit=False)
     await consume_forever(settings.kafka_servers, NAME, notifier(sessions))
 

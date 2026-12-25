@@ -6,9 +6,8 @@ everything again, because the world may have changed while we were choosing.
 """
 
 import asyncio
-import logging
 import time
-from collections.abc import Awaitable, Callable, Mapping, Sequence
+from collections.abc import Awaitable, Mapping, Sequence
 from dataclasses import asdict, dataclass, field
 from datetime import UTC, datetime, timedelta
 from enum import Enum, auto
@@ -26,6 +25,7 @@ from app.dispatch.matching import (
     Strategy,
     WaitingIncident,
     explain,
+    one_by_one,
     why_not,
 )
 from app.dispatch.models import Assignment, BedHold, DispatchDecision
@@ -46,9 +46,8 @@ from app.incidents.domain import (
 )
 from app.incidents.models import Incident
 
-log = logging.getLogger(__name__)
 BED_HOLD = timedelta(minutes=15)
-SURGE_GROUP = 50  # cases matched together in one round
+ROUND = 25  # cases served together
 AT_ONCE = 5  # searches side by side, the size of the connection pool
 NEEDS_BED = (
     TripStatus.OFFERED,
@@ -63,6 +62,13 @@ class Outcome(Enum):
     NO_UNIT = auto()
     UNITS_TAKEN = auto()  # there were some, but others booked them first
     NOT_WAITING = auto()
+
+
+@dataclass(frozen=True)
+class Search:
+    incident: Incident
+    candidates: list[Candidate]
+    seconds: float
 
 
 @dataclass(frozen=True)
@@ -109,81 +115,98 @@ class Booker:
             )
 
     async def find_unit(self, incident_id: int) -> Outcome:
-        found = await self.search(incident_id)
-        if found is None:
-            return Outcome.NOT_WAITING
-        incident, units = found
-        if not units:
-            return Outcome.NO_UNIT
+        result = (await self.serve([incident_id]))[incident_id]
+        if isinstance(result, Exception):
+            raise result
+        return result
 
-        async def choose() -> Choice:
-            candidates = await self.measure(incident, units)
-            ranked = self.strategy.rank(waiting_now(incident), candidates)
-            return Choice(self.strategy.name, ranked, candidates)
+    async def serve(
+        self, incident_ids: Sequence[int], surge: bool = False
+    ) -> dict[int, Outcome | Exception]:
+        """One round for up to ROUND cases: look for units side by side, choose in memory, then
+        book side by side.
 
-        return await self.traced(incident, choose)
-
-    async def match_queue(self, incident_ids: Sequence[int]) -> int:
-        """Surge mode: choose for all these cases together, then book each one.
-        Returns how many got a unit."""
+        Choosing is the only step where cases compete, and it handles them in strict order. So
+        a P1 still comes before every P3, although the slow steps no longer wait in line.
+        """
         turns = asyncio.Semaphore(AT_ONCE)
 
-        async def look(incident_id: int) -> tuple[Incident, list[Candidate]] | None:
+        async def in_turn[T](work: Awaitable[T]) -> T | Exception:
             async with turns:
-                found = await self.search(incident_id, at_least=len(incident_ids))
-                if found is None or not found[1]:
-                    return None
-                incident, units = found
-                return incident, await self.measure(incident, units)
+                try:
+                    return await work
+                except Exception as error:  # one broken case must not stop the rest
+                    return error
 
-        # One case that fails must not stop the rest: it is still waiting next time.
-        searches = await asyncio.gather(*map(look, incident_ids), return_exceptions=True)
-        looked = [found for found in searches if found and not isinstance(found, BaseException)]
-        options = {incident.id: candidates for incident, candidates in looked}
-        matched = BatchOptimal().match([waiting_now(i) for i, _ in looked], options)
-        given_away = {unit.ambulance_id: "Sent to another case" for unit in matched.values()}
+        async def look(incident_id: int) -> Search | Outcome:
+            started = time.perf_counter()
+            found = await self.search(incident_id, at_least=len(incident_ids))
+            if found is None:
+                return Outcome.NOT_WAITING
+            incident, units = found
+            if not units:
+                return Outcome.NO_UNIT
+            # Traced only now: a case that waits an hour must not leave thousands of traces.
+            with tracer.start_as_current_span(
+                "ask for road times", continue_trace(incident.traceparent)
+            ):
+                candidates = await self.measure(incident, units)
+            return Search(incident, candidates, time.perf_counter() - started)
 
-        async def book(incident: Incident) -> Outcome:
-            chosen = matched[incident.id]
+        looked = await asyncio.gather(*(in_turn(look(one)) for one in incident_ids))
+        results: dict[int, Outcome | Exception] = {}
+        searches: dict[int, Search] = {}
+        for incident_id, found in zip(incident_ids, looked, strict=True):
+            if isinstance(found, Search):
+                searches[incident_id] = found
+                results[incident_id] = Outcome.UNITS_TAKEN  # unless it gets one below
+            else:
+                results[incident_id] = found
 
-            async def choose() -> Choice:
+        queue = [waiting_now(search.incident) for search in searches.values()]
+        options = {incident_id: search.candidates for incident_id, search in searches.items()}
+        if surge:
+            matched = BatchOptimal().match(queue, options)
+        else:
+            matched = one_by_one(self.strategy, queue, options)
+        given = {unit.ambulance_id for unit in matched.values()}
+
+        def choice(incident_id: int) -> Choice:
+            candidates, chosen = options[incident_id], matched[incident_id]
+            taken = given - {chosen.ambulance_id}
+            notes = dict.fromkeys(taken, "Sent to another case")
+            if surge:
                 together = f"Surge mode: chosen together with {len(matched) - 1} other case(s)"
-                return Choice(
-                    BatchOptimal.name, [chosen], options[incident.id], [together], given_away
-                )
+                return Choice(BatchOptimal.name, [chosen], candidates, [together], notes)
+            waiting = waiting_now(searches[incident_id].incident)
+            ranked = self.strategy.rank(
+                waiting, [c for c in candidates if c.ambulance_id not in taken]
+            )
+            return Choice(self.strategy.name, ranked, candidates, notes=notes)
 
-            async with turns:
-                return await self.traced(incident, choose)
-
-        # Units are already shared out, so these bookings do not compete with each other.
-        results = await asyncio.gather(
-            *(book(incident) for incident, _ in looked if incident.id in matched),
-            return_exceptions=True,
+        booked = await asyncio.gather(
+            *(in_turn(self.book(searches[one], choice(one))) for one in matched)
         )
-        for result in (*searches, *results):
-            if isinstance(result, BaseException):
-                log.error("surge round failed for one case", exc_info=result)
-        return results.count(Outcome.OFFERED)
+        return results | dict(zip(matched, booked, strict=True))
 
-    async def traced(self, incident: Incident, choose: Callable[[], Awaitable[Choice]]) -> Outcome:
-
-        # Started only now: a case that waits an hour must not leave thousands of empty traces.
+    async def book(self, search: Search, choice: Choice) -> Outcome:
+        incident = search.incident
         with tracer.start_as_current_span(
             "book a unit", continue_trace(incident.traceparent)
         ) as span:
             span.set_attribute("incident.id", incident.id)
             started = time.perf_counter()
-            outcome = await self._book_choice(incident, await choose())
+            outcome = await self._book_choice(incident, choice)
             span.set_attribute("outcome", outcome.name.lower())
-            booking_seconds.record(time.perf_counter() - started, {"outcome": outcome.name.lower()})
+            seconds = search.seconds + time.perf_counter() - started
+            booking_seconds.record(seconds, {"outcome": outcome.name.lower()})
         return outcome
 
     async def measure(
         self, incident: Incident, units: list[repository.NearbyUnit]
     ) -> list[Candidate]:
         place = (incident.latitude, incident.longitude)
-        with tracer.start_as_current_span("ask for road times"):
-            times = await self.travel.to_one([(u.latitude, u.longitude) for u in units], place)
+        times = await self.travel.to_one([(u.latitude, u.longitude) for u in units], place)
         return [
             Candidate(unit.id, Equipment(unit.equipment), seconds, unit.leaves_area_empty)
             for unit, seconds in zip(units, times, strict=True)

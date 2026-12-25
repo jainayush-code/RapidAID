@@ -14,11 +14,12 @@ from aiokafka.errors import KafkaError
 from pydantic import ValidationError
 from sqlalchemy import select
 from sqlalchemy.dialects.postgresql import insert
-from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 import app.models  # noqa: F401 - see that file
 from app.analytics.models import AnalyticsOffset, TripEvent
 from app.core.config import get_settings
+from app.core.db import connect
 from app.core.logging import configure_logging
 from app.core.telemetry import configure_telemetry
 from app.events.consumer import read
@@ -112,7 +113,7 @@ async def main() -> None:
     configure_telemetry("analytics", settings)
     configure_logging(settings.log_level)
     logging.getLogger("aiokafka").setLevel(logging.CRITICAL)
-    engine = create_async_engine(str(settings.database_url), pool_pre_ping=True)
+    engine = connect(settings)
     sessions = async_sessionmaker(engine, expire_on_commit=False)
     while True:
         consumer = reader(settings.kafka_servers)

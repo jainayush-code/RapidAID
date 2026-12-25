@@ -15,10 +15,11 @@ from aiokafka.admin import AIOKafkaAdminClient, NewTopic
 from aiokafka.errors import KafkaError, TopicAlreadyExistsError
 from opentelemetry.trace import SpanKind
 from sqlalchemy import delete, select, update
-from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 import app.models  # noqa: F401 - see that file
 from app.core.config import get_settings
+from app.core.db import connect
 from app.core.leader import RELAY, lead_forever
 from app.core.logging import configure_logging
 from app.core.telemetry import (
@@ -139,7 +140,7 @@ async def main() -> None:
     configure_logging(settings.log_level)
     # The Kafka library reports each failed reconnect; one warning of ours is enough.
     logging.getLogger("aiokafka").setLevel(logging.CRITICAL)
-    engine = create_async_engine(str(settings.database_url), pool_pre_ping=True)
+    engine = connect(settings)
     sessions = async_sessionmaker(engine, expire_on_commit=False)
     while True:
         # "Idempotent" lets Kafka drop a copy when the library itself resends after a timeout.

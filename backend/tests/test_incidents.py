@@ -1,3 +1,4 @@
+import asyncio
 import secrets
 from concurrent.futures import ThreadPoolExecutor
 from typing import Any
@@ -182,3 +183,23 @@ def test_only_the_treating_hospital_reads_the_note(
         signed_in(Role.CALLER),
     ):
         assert client.get(url, headers=outsider).status_code == 404
+
+
+def test_a_busy_service_says_so_quickly(client: TestClient, signed_in: SignedIn) -> None:
+    """With every database connection in use, a caller gets a clear answer, not a long wait."""
+    engine = client.app.state.engine  # type: ignore[attr-defined]
+    engine.pool._timeout = 0.2
+    caller = signed_in(Role.CALLER)
+
+    async def with_all_connections_in_use() -> int:
+        held = [await engine.connect() for _ in range(15)]
+        try:
+            reply = await asyncio.to_thread(client.get, "/api/v1/incidents", headers=caller)
+            return int(reply.status_code)
+        finally:
+            for connection in held:
+                await connection.close()
+
+    assert client.portal
+    assert client.portal.call(with_all_connections_in_use) == 503
+    assert client.get("/api/v1/incidents", headers=caller).status_code == 200

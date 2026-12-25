@@ -5,6 +5,7 @@ measurements are simply not sent anywhere.
 """
 
 import logging
+from uuid import uuid4
 
 from opentelemetry import metrics, trace
 from opentelemetry.context import Context
@@ -67,7 +68,12 @@ def configure_telemetry(service: str, settings: Settings) -> None:
     if _configured:  # OpenTelemetry allows this once per process; tests build many apps
         return
     _configured = True
-    resource = Resource.create({"service.name": service, "service.namespace": "rapidaid"})
+    about = {"service.name": service, "service.namespace": "rapidaid"}
+    if service == "api":
+        # It runs as several processes. Without its own name, each would overwrite the counts
+        # of the others.
+        about["service.instance.id"] = uuid4().hex
+    resource = Resource.create(about)
     provider = TracerProvider(resource=resource)
     readers = []
     if settings.otel_url:

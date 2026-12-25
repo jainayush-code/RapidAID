@@ -5,6 +5,7 @@ import subprocess
 import sys
 import time
 from concurrent.futures import ThreadPoolExecutor
+from typing import Any
 
 import pytest
 from fastapi.testclient import TestClient
@@ -254,17 +255,45 @@ def test_one_broken_incident_does_not_stop_the_others(
 ) -> None:
     city.add_unit("A-1")
     broken, fine = city.sos(breathing="no"), city.sos()
-    find_unit = city.booker.find_unit
+    search = city.booker.search
 
-    async def sometimes(incident_id: int) -> object:
+    async def sometimes(incident_id: int, at_least: int) -> Any:
         if incident_id == broken:
             raise RuntimeError("broken")
-        return await find_unit(incident_id)
+        return await search(incident_id, at_least)
 
-    monkeypatch.setattr(city.booker, "find_unit", sometimes)
+    monkeypatch.setattr(city.booker, "search", sometimes)
     city.dispatch()
     assert city.show(fine)["status"] == "offered"
     assert city.sql("SELECT id FROM incidents WHERE next_attempt_at > now()") == [(broken,)]
+
+
+def test_cases_served_side_by_side_still_go_in_order(city: City) -> None:
+    """Twelve cases are searched for at the same time, but only three units are free."""
+    for n in range(3):
+        city.add_unit(f"unit{n}", north=n / 100)
+    minor = [city.sos() for _ in range(6)]
+    serious = [city.sos(kind="accident") for _ in range(4)]
+    urgent = [city.sos(breathing="no") for _ in range(2)]
+    # Make the newest of the serious cases the one that has waited longest.
+    city.sql(
+        "UPDATE incidents SET created_at = now() - interval '5 min' WHERE id = :i", i=serious[3]
+    )
+    city.dispatch()
+    served = [one for one in minor + serious + urgent if city.show(one)["unit"]]
+    assert served == [serious[3], *urgent]
+
+
+def test_a_unit_given_to_another_case_is_explained(city: City) -> None:
+    city.add_unit("near")
+    city.add_unit("far", north=0.02)
+    first, second = city.sos(), city.sos()
+    city.dispatch()
+    assert [city.show(one)["unit"] for one in (first, second)] == ["near", "far"]
+    url = f"/api/v1/incidents/{second}/decisions"
+    [decision] = city.client.get(url, headers=city.staff).json()
+    notes = {c["unit"]: c["note"] for c in decision["considered"]}
+    assert notes == {"near": "Sent to another case", "far": "Chosen"}
 
 
 def test_only_one_dispatcher_works_and_another_takes_over(city: City) -> None:

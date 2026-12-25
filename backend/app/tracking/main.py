@@ -17,11 +17,12 @@ from fastapi import FastAPI, WebSocket, WebSocketDisconnect
 from pydantic import BaseModel, Field, ValidationError
 from redis.asyncio import Redis
 from sqlalchemy import select
-from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
+from sqlalchemy.ext.asyncio import async_sessionmaker
 
 import app.models  # noqa: F401 - see that file
 from app.core import health
 from app.core.config import Settings, get_settings
+from app.core.db import connect, is_outage
 from app.core.live import CHANNEL
 from app.core.logging import configure_logging
 from app.core.telemetry import configure_telemetry
@@ -42,6 +43,7 @@ SEND_SECONDS = 5.0  # a screen that cannot keep up is dropped; it will reconnect
 SHORTEST_GAP_SECONDS = 0.5
 SIGN_IN_AGAIN = 4401
 BAD_MESSAGE = 4400
+TRY_AGAIN_LATER = 1013
 
 
 class SignIn(BaseModel):
@@ -56,7 +58,7 @@ class Report(BaseModel):
 class Gateway:
     def __init__(self, settings: Settings) -> None:
         self.settings = settings
-        self.engine = create_async_engine(str(settings.database_url), pool_pre_ping=True)
+        self.engine = connect(settings, connections=10)
         self.sessions = async_sessionmaker(self.engine, expire_on_commit=False)
         self.redis = Redis.from_url(
             str(settings.redis_url), socket_timeout=2, socket_connect_timeout=2
@@ -78,6 +80,11 @@ class Gateway:
                 user, ends = await user_from_token(session, token, self.settings)
         except (TimeoutError, ValidationError, InvalidToken):
             await socket.close(SIGN_IN_AGAIN)
+            return None
+        except Exception as error:
+            if not is_outage(error):
+                raise
+            await socket.close(TRY_AGAIN_LATER)  # every screen reconnects by itself
             return None
         if user.role not in roles:
             await socket.close(SIGN_IN_AGAIN)
