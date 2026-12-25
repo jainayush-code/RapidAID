@@ -1,0 +1,18 @@
+@import "tailwindcss";
+
+/* Red is reserved for P1 cases and failures. Always pair a colour with words. */
+@theme {
+  --color-page: #f6f7f9;
+  --color-ink: #16202e;
+  --color-quiet: #526070;
+  --color-line: #d5dbe3;
+  --color-action: #1d5fbf;
+  --color-critical: #c02626;
+  --color-warning: #8a5a00;
+  --color-good: #1c7048;
+}
+
+body {
+  background: var(--color-page);
+  color: var(--color-ink);
+}

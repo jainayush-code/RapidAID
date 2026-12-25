@@ -1,0 +1,51 @@
+# RapidAid
+
+An emergency dispatch platform that decides which ambulance goes to which patient, and
+to which hospital, when emergencies outnumber both.
+
+**Simulated data only. In a real emergency, phone your local emergency number.**
+
+## Status
+
+Phase 0 of 5: project setup. Dispatch features start in phase 1.
+
+## Run it
+
+You need Docker Desktop and nothing else.
+
+```
+docker compose up --build
+```
+
+Then open http://localhost:5173. API docs are at http://localhost:8000/docs.
+
+If a port is already in use, set `WEB_PORT`, `API_PORT`, `DB_PORT` or `REDIS_PORT` in a
+`.env` file. Stop with `docker compose down`; add `--volumes` to erase the database too.
+
+## Check it
+
+Backend, with [uv](https://docs.astral.sh/uv/) and Docker running, from `backend`:
+
+```
+uv run ruff check .
+uv run mypy app tests
+uv run pytest
+```
+
+`uv run pytest -m "not integration"` skips the tests that need Docker.
+
+Frontend, with Node 24 or in the running container (`docker compose exec web ...`), from
+`frontend`: `npm ci`, `npm run lint`, `npm test`, `npm run build`.
+
+## Folders
+
+| Folder | Holds |
+|---|---|
+| `backend` | FastAPI application and tests |
+| `frontend` | React web app |
+| `simulator` | City simulator (phase 4) |
+| `load-tests` | k6 scripts (phase 4) |
+| `infra` | Terraform for the live demo (phase 4) |
+| `docs/decisions` | Why the system is built this way |
+| `docs/screens` | Screen sketches: open `index.html` in a browser |
+| `docs/engineering-log.md` | Bugs, causes and fixes |

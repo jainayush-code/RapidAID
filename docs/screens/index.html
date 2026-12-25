@@ -1,0 +1,134 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>RapidAid screen sketches</title>
+<style>
+:root { --page:#f6f7f9; --ink:#16202e; --quiet:#526070; --line:#d5dbe3; --action:#1d5fbf; --critical:#c02626; --good:#1c7048; }
+* { box-sizing:border-box; }
+body { margin:0; background:var(--page); color:var(--ink); font:16px/1.5 system-ui,sans-serif; }
+.page { max-width:1264px; margin:auto; padding:32px 16px 64px; }
+h1 { margin:0; } h2 { margin:40px 0 4px; } h3,p { margin:0; } .quiet { color:var(--quiet); }
+.phones { display:flex; flex-wrap:wrap; gap:24px; margin-top:16px; }
+.phone { width:290px; min-height:560px; background:#fff; border:1px solid var(--line); border-radius:24px; padding:20px; display:flex; flex-direction:column; gap:14px; }
+.phone .foot { margin-top:auto; display:grid; gap:10px; }
+.button { min-height:52px; display:grid; place-items:center; border:1px solid var(--line); border-radius:10px; font-weight:600; text-align:center; background:#fff; }
+.main { background:var(--action); border-color:var(--action); color:#fff; }
+.danger { background:var(--critical); border-color:var(--critical); color:#fff; }
+.sos { min-height:120px; font-size:28px; }
+.pair { display:grid; grid-template-columns:1fr 1fr; gap:10px; }
+.field { border:1px solid var(--line); border-radius:10px; padding:10px 12px; }
+.yesno { display:flex; justify-content:space-between; align-items:center; gap:8px; }
+.yesno b { display:inline-grid; place-items:center; border:1px solid var(--line); border-radius:8px; min-width:48px; height:48px; font-weight:500; }
+.yesno b.on { background:var(--ink); color:#fff; }
+.p1 { color:var(--critical); font-weight:700; }
+.big { font-size:36px; font-weight:700; line-height:1.1; }
+.map { border:1px solid var(--line); border-radius:10px; height:150px; background:repeating-linear-gradient(0deg,#eef1f5 0 34px,#fff 34px 40px),#fff; display:grid; place-items:center; color:var(--quiet); }
+.desk { margin-top:16px; background:#fff; border:1px solid var(--line); border-radius:12px; overflow:hidden; }
+.bar { display:flex; flex-wrap:wrap; gap:8px 28px; align-items:center; padding:12px 16px; border-bottom:1px solid var(--line); }
+.bar .quiet { margin-left:auto; }
+.cols { display:grid; grid-template-columns:260px 1fr 280px; }
+.cols > div { padding:16px; display:grid; gap:12px; align-content:start; }
+.cols > div + div { border-left:1px solid var(--line); }
+.cols .map { height:460px; }
+.case { border:1px solid var(--line); border-radius:8px; padding:10px 12px; }
+.case.now { border:2px solid var(--critical); }
+ul { margin:0; padding-left:20px; }
+@media (max-width:900px) { .cols { grid-template-columns:1fr; } .cols > div + div { border-left:0; border-top:1px solid var(--line); } .cols .map { height:240px; } }
+</style>
+</head>
+<body>
+<div class="page">
+<h1>RapidAid screen sketches</h1>
+<p class="quiet">Layout and wording only. All names and numbers are examples, and nothing here works yet.</p>
+
+<h2>Caller</h2>
+<p class="quiet">One main action per screen. The SOS is sent at once; undo cancels it, so undo never delays help.</p>
+<div class="phones">
+  <div class="phone">
+    <h3>Get help</h3>
+    <div class="field"><span class="quiet">Your location</span><br>12 Park Road <u>Change</u></div>
+    <div class="yesno"><span>Is the person awake?</span><span><b>Yes</b> <b class="on">No</b></span></div>
+    <div class="yesno"><span>Breathing normally?</span><span><b>Yes</b> <b class="on">No</b></span></div>
+    <div class="yesno"><span>Heavy bleeding?</span><span><b>Yes</b> <b class="on">No</b></span></div>
+    <div class="field quiet">What happened? (optional)</div>
+    <div class="foot"><div class="button danger sos">Send SOS</div><p class="quiet">Simulation only. In a real emergency, phone your local number.</p></div>
+  </div>
+  <div class="phone">
+    <h3>SOS sent</h3>
+    <p>We are finding the best ambulance for you.</p>
+    <p class="quiet">Keep this screen open. Stay with the person if it is safe.</p>
+    <div class="foot"><div class="button">Undo (5 seconds left)</div></div>
+  </div>
+  <div class="phone">
+    <h3>Ambulance on the way</h3>
+    <div><span class="big">6 min</span><br><span class="quiet">Unit A-17, updated 2 seconds ago</span></div>
+    <div class="map">Map with the ambulance and you</div>
+    <div class="field"><span class="quiet">Going to</span><br>City Hospital, ICU bed held</div>
+    <div class="foot"><div class="button">Cancel request</div></div>
+  </div>
+  <div class="phone">
+    <h3>Still looking for a unit</h3>
+    <p>No ambulance is free nearby yet. A dispatcher has been told and we are searching a wider area.</p>
+    <p class="quiet">Waiting 2 min 10 s</p>
+    <div class="foot"><div class="button">Cancel request</div></div>
+  </div>
+</div>
+
+<h2>Driver</h2>
+<p class="quiet">Readable at arm's length, with large buttons and one next step.</p>
+<div class="phones">
+  <div class="phone">
+    <h3>You are online</h3>
+    <p>Waiting for the next call.</p>
+    <p class="quiet">Keep this screen open so your location stays live.</p>
+    <div class="foot"><div class="button">Go offline</div></div>
+  </div>
+  <div class="phone">
+    <h3 class="p1">P1: Not breathing</h3>
+    <div><span class="big">24 s</span><br><span class="quiet">left to answer</span></div>
+    <p>12 Park Road<br>6 min away by road</p>
+    <div class="map">Route to the patient</div>
+    <div class="foot"><div class="button main">Accept</div><div class="button">Reject</div></div>
+  </div>
+  <div class="phone">
+    <h3>Drive to the patient</h3>
+    <p>12 Park Road<br><u>Open navigation</u></p>
+    <div class="map">Route to the patient</div>
+    <div class="foot"><div class="button main">I have arrived</div><div class="button">Report a breakdown</div></div>
+  </div>
+  <div class="phone">
+    <h3>Connection lost</h3>
+    <p>Your trip is saved. Reconnecting now.</p>
+    <p class="quiet">Last location sent 18 seconds ago</p>
+    <p>Continue to: 12 Park Road</p>
+    <div class="foot"><div class="button">Report a breakdown</div></div>
+  </div>
+</div>
+
+<h2>Dispatcher control room</h2>
+<p class="quiet">Queue on the left, city in the middle, the selected case and its reasons on the right.</p>
+<div class="desk">
+  <div class="bar"><b>Waiting 4</b><b>Active 18</b><b>Free units 23</b><span class="quiet">Live, updated 1 second ago</span><div class="button" style="padding:0 16px;min-height:40px">Turn on surge mode</div></div>
+  <div class="cols">
+    <div>
+      <h3>Incident queue</h3>
+      <div class="case now"><span class="p1">P1</span> Not breathing<br><span class="quiet">Offer sent, 00:12</span></div>
+      <div class="case"><b>P2</b> Road accident<br><span class="quiet">Finding a unit, 00:41</span></div>
+      <div class="case"><b>P3</b> Fracture<br><span class="quiet">Unit accepted, 02:05</span></div>
+    </div>
+    <div><h3>Live map</h3><div class="map">Units, incidents, hospitals and the chosen route</div></div>
+    <div>
+      <h3>Why unit A-17?</h3>
+      <ul><li>Fastest advanced unit</li><li>6 minutes by road</li><li>2 closer units are busy</li></ul>
+      <div class="field"><span class="quiet">Bed held</span><br>ICU, City Hospital</div>
+      <div><b>Timeline</b><br><span class="quiet">10:15:02 SOS saved<br>10:15:03 Offer sent</span></div>
+      <div class="button main">Reassign unit</div>
+      <div class="button">Cancel incident</div>
+    </div>
+  </div>
+</div>
+</div>
+</body>
+</html>

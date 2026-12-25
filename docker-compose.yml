@@ -1,0 +1,62 @@
+# Local development: docker compose up --build
+# The passwords here are for this computer only. Ports open on 127.0.0.1 only.
+name: rapidaid-platform
+
+services:
+  db:
+    image: postgis/postgis:17-3.5
+    environment:
+      POSTGRES_USER: rapidaid
+      POSTGRES_PASSWORD: local-only
+      POSTGRES_DB: rapidaid
+    ports: ["127.0.0.1:${DB_PORT:-55432}:5432"]
+    volumes: ["db-data:/var/lib/postgresql/data"]
+    healthcheck:
+      # -h makes this wait for the real server, not the temporary one used for setup
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "rapidaid"]
+      interval: 3s
+      retries: 30
+
+  redis:
+    image: redis:8-alpine
+    ports: ["127.0.0.1:${REDIS_PORT:-56379}:6379"]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 3s
+      retries: 20
+
+  api:
+    build: { context: backend, target: dev }
+    environment:
+      ENVIRONMENT: development
+      LOG_LEVEL: ${LOG_LEVEL:-INFO}
+      DATABASE_URL: postgresql+asyncpg://rapidaid:local-only@db:5432/rapidaid
+      REDIS_URL: redis://redis:6379
+      WATCHFILES_FORCE_POLLING: "true"
+    ports: ["127.0.0.1:${API_PORT:-8000}:8000"]
+    volumes: ["./backend/app:/srv/app:ro"]
+    depends_on:
+      db: { condition: service_healthy }
+      redis: { condition: service_started }  # the API must run without Redis
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request as u; u.urlopen('http://127.0.0.1:8000/health/ready')"]
+      interval: 5s
+      start_period: 10s
+      retries: 10
+
+  web:
+    build: { context: frontend, target: dev }
+    environment:
+      API_PROXY: http://api:8000
+      POLL_FILES: "true"
+    ports: ["127.0.0.1:${WEB_PORT:-5173}:5173"]
+    volumes: ["./frontend/src:/srv/src:ro"]
+    depends_on: [api]
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:5173').then(r => process.exit(r.ok ? 0 : 1), () => process.exit(1))"]
+      interval: 5s
+      start_period: 10s
+      retries: 10
+
+volumes:
+  db-data:

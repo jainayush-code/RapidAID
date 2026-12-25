@@ -1,0 +1,42 @@
+[project]
+name = "rapidaid-backend"
+version = "0.1.0"
+description = "RapidAid emergency dispatch API (simulated data only)"
+requires-python = ">=3.13,<3.14"
+dependencies = [
+    "asyncpg",
+    "fastapi",
+    "pydantic-settings",
+    "redis",
+    "sqlalchemy[asyncio]",
+    "uvicorn[standard]",
+]
+
+[dependency-groups]
+dev = ["httpx2", "mypy", "pytest", "ruff", "testcontainers"]
+
+[tool.uv]
+package = false
+
+[tool.ruff]
+line-length = 100
+target-version = "py313"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP", "ASYNC", "S", "SIM", "RUF"]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/*" = ["S101"]
+
+[tool.mypy]
+strict = true
+plugins = ["pydantic.mypy"]
+
+[[tool.mypy.overrides]]
+module = ["asyncpg.*", "testcontainers.*"]
+ignore_missing_imports = true
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
+markers = ["integration: needs Docker to start real PostgreSQL and Redis"]

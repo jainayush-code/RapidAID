@@ -1,0 +1,44 @@
+"""Every error has the same shape: a code, a message and the trace ID."""
+
+from fastapi import FastAPI, Request
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse
+from starlette.exceptions import HTTPException
+
+from app.core.logging import trace_id
+
+CODES = {
+    400: "bad_request",
+    401: "not_signed_in",
+    403: "not_allowed",
+    404: "not_found",
+    405: "method_not_allowed",
+    409: "conflict",
+    429: "too_many_requests",
+}
+
+
+def error_response(
+    status: int, code: str, message: str, headers: dict[str, str] | None = None
+) -> JSONResponse:
+    body = {"error": {"code": code, "message": message, "trace_id": trace_id.get()}}
+    return JSONResponse(body, status_code=status, headers=headers)
+
+
+async def on_http_error(_: Request, error: Exception) -> JSONResponse:
+    assert isinstance(error, HTTPException)  # noqa: S101 - narrows the type for mypy
+    code = CODES.get(error.status_code, "error")
+    headers = dict(error.headers) if error.headers else None
+    return error_response(error.status_code, code, str(error.detail), headers)
+
+
+async def on_invalid_input(_: Request, error: Exception) -> JSONResponse:
+    assert isinstance(error, RequestValidationError)  # noqa: S101
+    # Name the bad fields, but never repeat what the person typed: it may be medical.
+    fields = ", ".join(".".join(str(part) for part in e["loc"]) for e in error.errors())
+    return error_response(422, "invalid_input", f"Check these fields: {fields}")
+
+
+def add_error_handlers(app: FastAPI) -> None:
+    app.add_exception_handler(HTTPException, on_http_error)
+    app.add_exception_handler(RequestValidationError, on_invalid_input)
