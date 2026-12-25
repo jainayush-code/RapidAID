@@ -250,7 +250,7 @@ async def main() -> None:
     settings = get_settings()
     configure_telemetry("dispatcher", settings)
     configure_logging(settings.log_level)
-    engine = connect(settings)
+    engine = connect(settings, connections=10)
     sessions = async_sessionmaker[AsyncSession](engine, expire_on_commit=False)
     travel = TravelTimes(str(settings.osrm_url) if settings.osrm_url else None)
     live = Live(Redis.from_url(str(settings.redis_url)))

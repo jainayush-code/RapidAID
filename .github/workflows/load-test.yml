@@ -19,7 +19,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
         with: { fetch-depth: 0 }
       - name: The backend as it was before
         if: env.BEFORE != ''
@@ -38,5 +38,5 @@ jobs:
             echo "::notice title=$(basename "$file" .json)::$(tr -d '\n ' < "$file")"
           done
       - if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v5
         with: { name: load-test-results, path: load-tests/results }

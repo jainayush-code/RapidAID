@@ -48,7 +48,7 @@ from app.incidents.models import Incident
 
 BED_HOLD = timedelta(minutes=15)
 ROUND = 25  # cases served together
-AT_ONCE = 5  # searches side by side, the size of the connection pool
+AT_ONCE = 10  # searches or bookings side by side, the size of the connection pool
 NEEDS_BED = (
     TripStatus.OFFERED,
     TripStatus.ACCEPTED,

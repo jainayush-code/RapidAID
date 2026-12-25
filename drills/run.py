@@ -220,6 +220,7 @@ def check_rules() -> None:
 def start_clean() -> None:
     """Cases left open by something else would be served first and confuse the result."""
     staff = sign_in("dispatcher@example.com")
+    call("PUT", "/city/mode", {"surge": False}, staff)
     for incident in call("GET", "/incidents?limit=100", who=staff)[1]["items"]:
         if incident["status"] not in ("completed", "cancelled"):
             call("POST", f"/incidents/{incident['id']}/cancel", who=staff)

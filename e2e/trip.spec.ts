@@ -81,6 +81,7 @@ test.beforeEach(async ({ request }) => {
     return headers;
   };
   const headers = await as("dispatcher");
+  await request.put("/api/v1/city/mode", { headers, data: { surge: false } });
   const open = await (await request.get("/api/v1/incidents?limit=100", { headers })).json();
   for (const { id, status } of open.items) {
     if (["completed", "cancelled"].includes(status)) continue;
@@ -263,4 +264,33 @@ test("an admin adds a hospital, its staff, a driver and a unit", async ({ browse
   await tab("Audit log");
   await expect(admin.getByRole("cell", { name: "ambulance.created" }).first()).toBeVisible();
   await signIn(browser, `staff-${id}`);
+});
+
+test("a dispatcher turns on surge mode and the next cases are matched together", async ({
+  browser,
+}) => {
+  const dispatcher = await signIn(browser, "dispatcher", DESK);
+  await dispatcher.getByRole("button", { name: "Turn on surge mode" }).click();
+  await expect(dispatcher.getByText("Surge mode is on.")).toBeVisible();
+
+  const callers = [await newCaller(browser), await newCaller(browser)];
+  for (const caller of callers) await sendSos(caller);
+  await expect(dispatcher.getByRole("heading", { name: "Incident queue (2)" })).toBeVisible();
+  const driver = await signIn(browser, "driver3");
+  await goOnline(driver);
+  await expect(driver.getByRole("button", { name: "Accept" })).toBeVisible();
+  await expect(dispatcher.getByText(/Surge mode: chosen together/).first()).toBeVisible();
+
+  await dispatcher.getByRole("button", { name: "Turn off surge mode" }).click();
+  await expect(dispatcher.getByText("Surge mode is off.")).toBeVisible();
+});
+
+test("strategies are compared on an invented day", async ({ browser }) => {
+  const dispatcher = await signIn(browser, "dispatcher", DESK);
+  await dispatcher.getByRole("button", { name: "Compare strategies" }).click();
+  await expect(dispatcher.getByText(/^Day 1: \d+ patients/)).toBeVisible({ timeout: 30_000 });
+  await dispatcher.getByLabel("Kind of day").selectOption("Ordinary day");
+  await dispatcher.getByRole("button", { name: "Play another day" }).click();
+  await expect(dispatcher.getByText(/^Day 2: \d+ patients/)).toBeVisible();
+  await expect(dispatcher.getByRole("heading", { name: "Results over 50 days" })).toBeVisible();
 });

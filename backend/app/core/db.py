@@ -11,8 +11,9 @@ from sqlalchemy.orm import DeclarativeBase
 from app.core.config import Settings
 
 
-def connect(settings: Settings, connections: int = 5) -> AsyncEngine:
-    """The same careful settings for every program."""
+def connect(settings: Settings, connections: int = 2) -> AsyncEngine:
+    """The same careful settings for every program. `connections` stay open, and up to 5 more
+    are opened when busy. All programs together must stay below PostgreSQL's limit."""
     return create_async_engine(
         str(settings.database_url),
         pool_pre_ping=True,

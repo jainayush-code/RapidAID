@@ -61,6 +61,8 @@ export const options = {
 const headers = (token) => ({
   Authorization: `Bearer ${token}`,
   "Content-Type": "application/json",
+  // Everyone here is a different person with their own phone, so nobody shares a connection.
+  Connection: "close",
 });
 
 export function sos() {

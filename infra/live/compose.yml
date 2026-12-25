@@ -34,7 +34,7 @@ services:
     environment:
       <<: *secrets
       ADMIN_PASSWORD: ${ADMIN_PASSWORD:?}
-      WEB_CONCURRENCY: "2"
+      WEB_CONCURRENCY: "2"  # as many as the server has processors
       # Believe the visitor's address that Caddy passes on. Nothing else can reach this port.
       FORWARDED_ALLOW_IPS: "*"
   dispatcher: *program
