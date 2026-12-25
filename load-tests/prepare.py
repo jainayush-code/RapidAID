@@ -14,7 +14,7 @@ from app.identity.security import create_access_token
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import create_async_engine
 
-UNITS = 2000
+UNITS = 3200  # a little more than the SOS requests of the full test
 CALLERS = 1000
 MIDDLE = (26.91, 75.79)
 

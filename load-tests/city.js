@@ -1,4 +1,4 @@
-// One busy minute: 2,000 ambulances report every 4 seconds while SOS requests pour in.
+// One busy minute: 500 position reports a second from 3,200 ambulances, while SOS requests pour in.
 // Start it with: python load-tests/run.py
 import { SharedArray } from "k6/data";
 import exec from "k6/execution";
@@ -14,7 +14,7 @@ const SECONDS = Number(__ENV.SECONDS || 60);
 const WARM_UP = 12; // every ambulance is connected before the first SOS
 const COOL_DOWN = 8;
 const PHONES_PER_VU = 50;
-const REPORT_EVERY = 4000;
+const REPORT_EVERY = 6400; // 3,200 units, so 500 reports a second
 
 const load = (name) =>
   new SharedArray(name, () => JSON.parse(open("/scripts/.people.json"))[name]);
@@ -88,8 +88,7 @@ export function sos() {
 }
 
 /** One phone: reports its place and accepts every trip. A real trip takes half an hour, so
- * within this minute half of the units stay busy. The others finish at once, so that a unit is
- * always free and the time to the first offer can be measured for everyone. */
+ * within this minute only one unit in ten finishes and becomes free again. */
 function phone(index, endsAt) {
   const token = drivers[index];
   const [latitude, longitude] = places[index];
@@ -120,7 +119,7 @@ function phone(index, endsAt) {
     if (trip && trip.status === "offered") {
       const accepted = await ask("POST", `/trips/${trip.id}/accept`);
       tripSteps.add(accepted.status === 200);
-      for (const step of index % 2 ? [] : ["arrive", "depart", "complete"]) {
+      for (const step of index % 10 ? [] : ["arrive", "depart", "complete"]) {
         const moved = await ask("POST", `/trips/${trip.id}/advance`, { step });
         tripSteps.add(moved.status === 200);
       }
@@ -156,7 +155,7 @@ export function ambulances() {
   const first = exec.scenario.iterationInTest * PHONES_PER_VU;
   const endsAt = Date.now() + (WARM_UP + SECONDS + COOL_DOWN) * 1000;
   for (let n = 0; n < PHONES_PER_VU; n++) {
-    // Spread over the 4 seconds, as real phones are.
+    // Spread evenly, as real phones are.
     const wait = 500 + (REPORT_EVERY * n) / PHONES_PER_VU + Math.random() * 80;
     setTimeout(() => phone(first + n, endsAt), wait);
   }

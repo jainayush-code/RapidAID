@@ -17,9 +17,16 @@
 		path /api/v1/incidents
 	}
 	reverse_proxy @sos sos:8000 api:8000 {
+		request_buffers 64KB # a request can only be sent again if its body was kept
 		lb_policy first
-		lb_try_duration 3s
+		lb_try_duration 8s
 		fail_duration 10s
+		health_uri /health/live
+		health_interval 3s
+		health_timeout 2s
+		transport http {
+			dial_timeout 1s
+		}
 	}
 	@api path /api/* /health/*
 	reverse_proxy @api api:8000

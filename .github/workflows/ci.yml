@@ -47,6 +47,8 @@ jobs:
       - run: terraform init -backend=false -input=false
       - run: terraform validate
       - run: shellcheck --exclude SC1091,SC2154 *.sh
+      - name: A stopped SOS process does not stop requests for help
+        run: ./test-fallback.sh
 
   stack:
     runs-on: ubuntu-latest
