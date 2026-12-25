@@ -23,16 +23,24 @@ from app.dispatch import repository
 from app.dispatch.matching import (
     BatchOptimal,
     Candidate,
+    OnTheWay,
     Strategy,
     WaitingIncident,
     explain,
     one_by_one,
     queue_order,
     why_not,
+    worth_diverting,
 )
-from app.dispatch.models import Assignment, BedHold, DispatchDecision, HoldStatus
+from app.dispatch.models import (
+    Assignment,
+    AssignmentStatus,
+    BedHold,
+    DispatchDecision,
+    HoldStatus,
+)
 from app.dispatch.release import held_bed, lock_incident
-from app.dispatch.travel import TravelTimes
+from app.dispatch.travel import TravelTimes, estimate
 from app.events.outbox import emit
 from app.events.schema import EventType
 from app.fleet.domain import Equipment, UnitStatus
@@ -70,6 +78,7 @@ class Outcome(Enum):
 class Found:
     incident: Incident
     units: list[repository.NearbyUnit]
+    on_the_way: list[repository.DivertibleUnit]
     hospitals: list[repository.NearbyHospital]
     first: bool
 
@@ -78,6 +87,7 @@ class Found:
 class Search:
     incident: Incident
     candidates: list[Candidate]
+    on_the_way: list[tuple[OnTheWay, int]]  # with the case each one is driving to
     hospitals: list[repository.NearbyHospital]  # best first
     first: bool  # no unit has been asked for this case before
     seconds: float
@@ -135,9 +145,18 @@ class Booker:
             units = await repository.nearby_units(
                 session, incident, self.seen_since(), ask_again, at_least
             )
+            on_the_way = (
+                await repository.divertible_units(session, incident, self.seen_since())
+                if self.settings.diversion and incident.severity == Severity.P1
+                else []
+            )
             # A bed kept from an earlier unit is still theirs: the patient has not moved.
-            hospitals = [] if has_bed or not units else await self.free_beds(session, incident)
-        return Found(incident, units, hospitals, first=not asked_before)
+            hospitals = (
+                []
+                if has_bed or not (units or on_the_way)
+                else await self.free_beds(session, incident)
+            )
+        return Found(incident, units, on_the_way, hospitals, first=not asked_before)
 
     async def find_unit(self, incident_id: int) -> Outcome:
         result = (await self.serve([incident_id]))[incident_id]
@@ -169,16 +188,17 @@ class Booker:
             if found is None:
                 return Outcome.NOT_WAITING
             incident = found.incident
-            if not found.units:
+            if not (found.units or found.on_the_way):
                 return Outcome.NO_UNIT
             # Traced only now: a case that waits an hour must not leave thousands of traces.
             with tracer.start_as_current_span(
                 "ask for road times", continue_trace(incident.traceparent)
             ):
                 candidates = await self.measure(incident, found.units)
+                on_the_way = await self.measure_on_the_way(incident, found.on_the_way)
                 hospitals = await self.rank_hospitals(incident, found.hospitals)
             seconds = time.perf_counter() - started
-            return Search(incident, candidates, hospitals, found.first, seconds)
+            return Search(incident, candidates, on_the_way, hospitals, found.first, seconds)
 
         looked = await asyncio.gather(*(in_turn(look(one)) for one in incident_ids))
         results: dict[int, Outcome | Exception] = {}
@@ -211,12 +231,114 @@ class Booker:
             )
             return Choice(self.strategy.name, ranked, candidates, notes=notes)
 
-        in_order = [one.id for one in queue_order(queue) if one.id in matched]
+        called_back = self.call_back(queue, searches, matched)
+        for incident_id in called_back:
+            matched.pop(incident_id, None)
+        in_order = [one.id for one in queue_order(queue) if one.id in {*matched, *called_back}]
         beds = share_beds([searches[one] for one in in_order])
         booked = await asyncio.gather(
             *(in_turn(self.book(searches[one], choice(one), beds[one])) for one in matched)
         )
-        return results | dict(zip(matched, booked, strict=True))
+        results |= dict(zip(matched, booked, strict=True))
+        # After the ordinary bookings, one by one: each of these changes two cases.
+        for incident_id, (unit, other_id) in called_back.items():
+            results[incident_id] = await in_turn(
+                self.divert(searches[incident_id], unit, other_id, beds[incident_id])
+            )
+        return results
+
+    def call_back(
+        self,
+        queue: Sequence[WaitingIncident],
+        searches: Mapping[int, Search],
+        matched: Mapping[int, Candidate],
+    ) -> dict[int, tuple[Candidate, int]]:
+        """P1 cases that are better served by a unit on its way to a minor case."""
+        chosen: dict[int, tuple[Candidate, int]] = {}
+        used: set[int] = set()
+        for waiting in queue_order(queue):
+            left = {
+                unit.candidate.ambulance_id: (unit, other_id)
+                for unit, other_id in searches[waiting.id].on_the_way
+                if unit.candidate.ambulance_id not in used
+            }
+            best = worth_diverting(waiting, matched.get(waiting.id), [u for u, _ in left.values()])
+            if best:
+                used.add(best.candidate.ambulance_id)
+                chosen[waiting.id] = (
+                    left[best.candidate.ambulance_id][0].candidate,
+                    left[best.candidate.ambulance_id][1],
+                )
+        return chosen
+
+    async def divert(
+        self, search: Search, unit: Candidate, other_id: int, hospitals: Sequence[int]
+    ) -> Outcome:
+        """Take a unit off a minor case and offer it this one, in one transaction. The minor
+        case goes back to the queue with its bed and its place."""
+        with tracer.start_as_current_span(
+            "call back a unit", continue_trace(search.incident.traceparent)
+        ) as span:
+            span.set_attribute("incident.id", search.incident.id)
+            async with self.sessions() as session:
+                outcome, driver_id = await self._divert(
+                    session, search.incident.id, unit, other_id, search, hospitals
+                )
+                await session.commit()
+        await self.live.trip_changed(driver_id)
+        return outcome
+
+    async def _divert(
+        self,
+        session: AsyncSession,
+        incident_id: int,
+        chosen: Candidate,
+        other_id: int,
+        search: Search,
+        hospitals: Sequence[int],
+    ) -> tuple[Outcome, int | None]:
+        # In the same order as everywhere else: incidents by ID, then the unit.
+        locked = {one: await lock_incident(session, one) for one in sorted((incident_id, other_id))}
+        incident, other = locked[incident_id], locked[other_id]
+        if incident is None or incident.status != TripStatus.REQUESTED:
+            return Outcome.NOT_WAITING, None
+        assignment = await session.scalar(
+            select(Assignment).where(
+                Assignment.incident_id == other_id,
+                Assignment.ambulance_id == chosen.ambulance_id,
+                Assignment.status == AssignmentStatus.ACCEPTED,
+            )
+        )
+        if (
+            other is None
+            or assignment is None
+            or other.status != TripStatus.ACCEPTED  # it has just arrived
+            or other.severity < Severity.P3
+            or other.diverted
+        ):
+            return Outcome.UNITS_TAKEN, None
+        unit = await session.get_one(Ambulance, chosen.ambulance_id, with_for_update=True)
+        other.status = next_status(TripStatus.ACCEPTED, TripEvent.DIVERT)
+        other.diverted = True
+        other.waiting_since = datetime.now(UTC)
+        assignment.status = AssignmentStatus.DIVERTED
+        emit(
+            session,
+            other,
+            EventType.TRIP_REASSIGNED,
+            unit=unit.registration,
+            reason=AssignmentStatus.DIVERTED,
+        )
+        await session.flush()  # the unit must be free of its old trip before it gets a new one
+        others = [c for c in search.candidates if c.ambulance_id != chosen.ambulance_id]
+        choice = Choice(
+            "diversion",
+            [chosen],
+            [chosen, *others],
+            [f"Called back from #{other_id}, a P{other.severity}, because this is a P1"],
+        )
+        await self._offer(session, incident, unit, chosen, choice, set(), hospitals)
+        return Outcome.OFFERED, unit.driver_id
 
     async def book(self, search: Search, choice: Choice, hospitals: Sequence[int]) -> Outcome:
         incident = search.incident
@@ -239,6 +361,27 @@ class Booker:
         return [
             Candidate(unit.id, Equipment(unit.equipment), seconds, unit.leaves_area_empty)
             for unit, seconds in zip(units, times, strict=True)
+        ]
+
+    async def measure_on_the_way(
+        self, incident: Incident, units: Sequence[repository.DivertibleUnit]
+    ) -> list[tuple[OnTheWay, int]]:
+        if not units:
+            return []
+        places = [(unit.latitude, unit.longitude) for unit in units]
+        times = await self.travel.to_one(places, (incident.latitude, incident.longitude))
+        return [
+            (
+                OnTheWay(
+                    Candidate(unit.id, Equipment(unit.equipment), seconds),
+                    Severity(unit.severity),
+                    # An estimate is enough here. It only decides whether they are almost there.
+                    estimate(place, (unit.patient_latitude, unit.patient_longitude)),
+                    unit.diverted,
+                ),
+                unit.incident_id,
+            )
+            for unit, place, seconds in zip(units, places, times, strict=True)
         ]
 
     async def _book_choice(
@@ -301,6 +444,20 @@ class Booker:
         else:
             return Outcome.UNITS_TAKEN, None
 
+        await self._offer(session, incident, unit, candidate, choice, taken, hospitals)
+        return Outcome.OFFERED, unit.driver_id
+
+    async def _offer(
+        self,
+        session: AsyncSession,
+        incident: Incident,
+        unit: Ambulance,
+        candidate: Candidate,
+        choice: Choice,
+        taken: set[int],
+        hospitals: Sequence[int],
+    ) -> None:
+        """Both rows are locked. Write the offer, the reasons and the bed."""
         unit.status = UnitStatus.BUSY
         incident.status = next_status(TripStatus.REQUESTED, TripEvent.OFFER)
         assignment = Assignment(
@@ -333,7 +490,6 @@ class Booker:
         emit(session, incident, EventType.OFFER_CREATED, unit=unit.registration)
         with session.no_autoflush:  # everything above is saved together with the bed
             await hold_bed(session, incident, hospitals)  # with no free bed the unit still goes
-        return Outcome.OFFERED, unit.driver_id
 
     async def find_bed(self, incident_id: int) -> bool:
         """For a trip that started while every suitable bed was taken."""

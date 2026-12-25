@@ -13,10 +13,12 @@ from app.dispatch.matching import (
     BatchOptimal,
     Candidate,
     NearestFirst,
+    OnTheWay,
     PriorityAware,
     Strategy,
     WaitingIncident,
     queue_order,
+    worth_diverting,
 )
 from app.dispatch.repository import AREA_METRES, NEAREST_ADVANCED, NEAREST_UNITS
 from app.dispatch.travel import METRES_PER_SECOND, ROADS_ARE_LONGER, Point, estimate
@@ -34,11 +36,13 @@ class StrategyName(StrEnum):
     NEAREST_FIRST = "nearest_first"
     PRIORITY_AWARE = "priority_aware"
     BATCH_OPTIMAL = "batch_optimal"
+    WITH_DIVERSION = "with_diversion"  # priority aware, and may call a unit back
 
 
 ONE_BY_ONE: dict[StrategyName, Strategy] = {
     StrategyName.NEAREST_FIRST: NearestFirst(),
     StrategyName.PRIORITY_AWARE: PriorityAware(),
+    StrategyName.WITH_DIVERSION: PriorityAware(),
 }
 
 
@@ -57,6 +61,10 @@ class UnitState:
     start: Point = (0.0, 0.0)
     end: Point = (0.0, 0.0)
     left: float = 0.0
+    # The patient it is driving to, until it arrives.
+    towards: SimIncident | None = None
+    arrives: float = 0.0
+    trip: int = 0  # changes with each trip, so that an old plan is not carried out
 
     def place(self, now: float) -> Point:
         total = travel_seconds(self.start, self.end, self.left)
@@ -79,6 +87,7 @@ class Day:
     now: float = 0.0
     waiting: dict[int, SimIncident] = field(default_factory=dict)
     refused: dict[int, set[int]] = field(default_factory=dict)
+    diverted: set[int] = field(default_factory=set)  # patients who lost a unit this way
     served: list[Served] = field(default_factory=list)
     events: list[tuple[float, int, Callable[[], None]]] = field(default_factory=list)
     count: int = 0
@@ -104,7 +113,8 @@ class Day:
 
     def dispatch(self) -> None:
         free = [(state, state.place(self.now)) for state in self.units.values() if state.free]
-        if not self.waiting or not free:
+        may_divert = self.strategy == StrategyName.WITH_DIVERSION
+        if not self.waiting or not (free or may_divert):
             return
         queue = queue_order(
             [WaitingIncident(i.id, i.severity, self.now - i.at) for i in self.waiting.values()]
@@ -118,8 +128,15 @@ class Day:
         rule = ONE_BY_ONE[self.strategy]
         for waiting in queue:
             free = [(state, place) for state, place in free if state.free]
-            if ranked := rule.rank(waiting, self.candidates(waiting, free, NEAREST_UNITS)):
-                self.offer(self.waiting[waiting.id], ranked[0])
+            ranked = rule.rank(waiting, self.candidates(waiting, free, NEAREST_UNITS))
+            best = ranked[0] if ranked else None
+            if self.strategy == StrategyName.WITH_DIVERSION and (
+                taken := worth_diverting(waiting, best, self.on_the_way(waiting))
+            ):
+                self.call_back(self.units[taken.candidate.ambulance_id])
+                best = taken.candidate
+            if best:
+                self.offer(self.waiting[waiting.id], best)
 
     def candidates(
         self, waiting: WaitingIncident, free: Sequence[tuple[UnitState, Point]], how_many: int
@@ -154,6 +171,32 @@ class Day:
             for seconds, unit, place in chosen
         ]
 
+    def on_the_way(self, waiting: WaitingIncident) -> list[OnTheWay]:
+        incident = self.waiting[waiting.id]
+        no = self.refused.get(incident.id, set())
+        return [
+            OnTheWay(
+                Candidate(
+                    state.unit.id,
+                    state.unit.equipment,
+                    travel_seconds(state.place(self.now), incident.place, self.now),
+                ),
+                state.towards.severity,
+                state.arrives - self.now,
+                state.towards.id in self.diverted,
+            )
+            for state in self.units.values()
+            if state.towards is not None and state.unit.id not in no
+        ]
+
+    def call_back(self, state: UnitState) -> None:
+        left = state.towards
+        assert left is not None  # noqa: S101 - only units on the way are called back
+        self.diverted.add(left.id)
+        self.waiting[left.id] = left
+        state.towards = None
+        state.trip += 1
+
     def offer(self, incident: SimIncident, chosen: Candidate) -> None:
         state = self.units[chosen.ambulance_id]
         place = state.place(self.now)
@@ -182,15 +225,23 @@ class Day:
         state.drive(state.end, state.unit.base, self.now)
 
     def go(self, incident: SimIncident, state: UnitState) -> None:
-        arrival = state.drive(state.end, incident.place, self.now)
-        self.served.append(Served(incident, state.unit, arrival - incident.at))
-        leaves = arrival + incident.scene_seconds
+        state.trip += 1
+        trip = state.trip
+        state.towards = incident
+        state.arrives = state.drive(state.end, incident.place, self.now)
+
+        def reach() -> None:
+            if state.trip != trip:
+                return  # called back on the way
+            state.towards = None
+            self.served.append(Served(incident, state.unit, self.now - incident.at))
+            self.at(self.now + incident.scene_seconds, to_hospital)
 
         def to_hospital() -> None:
             there = state.drive(incident.place, self.city.hospital_for(incident), self.now)
             self.at(there + incident.handover_seconds, lambda: self.release(state))
 
-        self.at(leaves, to_hospital)
+        self.at(state.arrives, reach)
 
 
 def simulate(city: SimCity, strategy: StrategyName) -> list[Served]:

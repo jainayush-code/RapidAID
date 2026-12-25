@@ -8,6 +8,7 @@ from starlette.exceptions import HTTPException
 from app.core.telemetry import current_trace_id
 from app.dispatch.trips import OfferClosed
 from app.incidents.domain import MoveNotAllowed
+from app.incidents.service import NotPossible
 
 CODES = {
     400: "bad_request",
@@ -50,8 +51,13 @@ async def on_offer_closed(_: Request, error: Exception) -> JSONResponse:
     return error_response(409, "offer_closed", "This offer is no longer open")
 
 
+async def on_not_possible(_: Request, __: Exception) -> JSONResponse:
+    return error_response(409, "not_possible", "This case has changed. Look at it again")
+
+
 def add_error_handlers(app: FastAPI) -> None:
     app.add_exception_handler(OfferClosed, on_offer_closed)
     app.add_exception_handler(MoveNotAllowed, on_move_not_allowed)
+    app.add_exception_handler(NotPossible, on_not_possible)
     app.add_exception_handler(HTTPException, on_http_error)
     app.add_exception_handler(RequestValidationError, on_invalid_input)

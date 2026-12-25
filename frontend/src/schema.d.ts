@@ -218,6 +218,66 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/incidents/{incident_id}/severity": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Change Severity
+         * @description A dispatcher knows more than any rule, and may also lower it.
+         */
+        put: operations["change_severity_api_v1_incidents__incident_id__severity_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/incidents/{incident_id}/duplicate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Close As Duplicate
+         * @description This case is about the same patient as another one, which stays open.
+         */
+        post: operations["close_as_duplicate_api_v1_incidents__incident_id__duplicate_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/incidents/{incident_id}/not-duplicate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Not A Duplicate
+         * @description The caller may say so too: nobody may lose help because two calls looked alike.
+         */
+        post: operations["not_a_duplicate_api_v1_incidents__incident_id__not_duplicate_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/incidents/{incident_id}/note": {
         parameters: {
             query?: never;
@@ -691,7 +751,7 @@ export interface components {
          * AssignmentStatus
          * @enum {string}
          */
-        AssignmentStatus: "offered" | "accepted" | "rejected" | "expired" | "failed" | "cancelled" | "completed";
+        AssignmentStatus: "offered" | "accepted" | "rejected" | "expired" | "failed" | "cancelled" | "completed" | "diverted";
         /** AuditOut */
         AuditOut: {
             /** Id */
@@ -729,6 +789,12 @@ export interface components {
             low: number;
             /** High */
             high: number;
+        };
+        /** ChangeSeverity */
+        ChangeSeverity: {
+            /** Reason */
+            reason: string;
+            severity: components["schemas"]["Severity"];
         };
         /** Considered */
         Considered: {
@@ -777,6 +843,11 @@ export interface components {
             latitude: number;
             /** Longitude */
             longitude: number;
+        };
+        /** Duplicate */
+        Duplicate: {
+            /** Of */
+            of: number;
         };
         /**
          * Equipment
@@ -837,6 +908,12 @@ export interface components {
             patient_aboard: boolean;
             /** Replacing */
             replacing: boolean;
+            /** Diverted */
+            diverted: boolean;
+            /** Duplicate Of */
+            duplicate_of: number | null;
+            severity_source: components["schemas"]["Source"];
+            severity_sign: components["schemas"]["Sign"] | null;
         };
         /** IncidentPage */
         IncidentPage: {
@@ -920,6 +997,12 @@ export interface components {
             hospital: string | null;
             /** Eta Seconds */
             eta_seconds: number | null;
+            severity_source: components["schemas"]["Source"];
+            severity_sign: components["schemas"]["Sign"] | null;
+            /** Diverted */
+            diverted: boolean;
+            /** Maybe Duplicate Of */
+            maybe_duplicate_of: number | null;
         };
         /**
          * LivePicture
@@ -1091,6 +1174,11 @@ export interface components {
             /** Strategies */
             strategies: components["schemas"]["StrategyResult"][];
         };
+        /**
+         * Severity
+         * @enum {integer}
+         */
+        Severity: 1 | 2 | 3 | 4;
         /** SeverityTimes */
         SeverityTimes: {
             /** Severity */
@@ -1110,6 +1198,13 @@ export interface components {
             /** Online */
             online: boolean;
         };
+        /**
+         * Sign
+         * @description The only reasons a second opinion can give. A fixed list, so that text written by a
+         *     caller can never appear on a screen as if the system had said it.
+         * @enum {string}
+         */
+        Sign: "not_responding" | "not_breathing" | "choking" | "severe_bleeding" | "seizure" | "chest_pain" | "stroke" | "head_injury" | "serious_injury" | "poisoning" | "pregnancy" | "sick_baby" | "breathless" | "other" | "none";
         /** SignIn */
         SignIn: {
             /** Email */
@@ -1153,6 +1248,11 @@ export interface components {
             note?: string | null;
         };
         /**
+         * Source
+         * @enum {string}
+         */
+        Source: "answers" | "words" | "model" | "dispatcher";
+        /**
          * Spread
          * @description Seconds since the SOS. Null until there is something to measure.
          */
@@ -1171,7 +1271,7 @@ export interface components {
          * StrategyName
          * @enum {string}
          */
-        StrategyName: "nearest_first" | "priority_aware" | "batch_optimal";
+        StrategyName: "nearest_first" | "priority_aware" | "batch_optimal" | "with_diversion";
         /** StrategyResult */
         StrategyResult: {
             strategy: components["schemas"]["StrategyName"];
@@ -1194,6 +1294,8 @@ export interface components {
             longest: number;
             /** P1 Average */
             p1_average: number;
+            /** Minor Average */
+            minor_average: number;
             /** P1 P90 */
             p1_p90: number;
             /** P1 Advanced In Time */
@@ -1213,6 +1315,8 @@ export interface components {
             latitude: number;
             /** Longitude */
             longitude: number;
+            /** Called Back */
+            called_back: boolean;
             /** Patient Aboard */
             patient_aboard: boolean;
             /** Seconds To Answer */
@@ -1638,6 +1742,107 @@ export interface operations {
                 "application/json": components["schemas"]["Reassign"];
             };
         };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["IncidentOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    change_severity_api_v1_incidents__incident_id__severity_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                incident_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ChangeSeverity"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["IncidentOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    close_as_duplicate_api_v1_incidents__incident_id__duplicate_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                incident_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Duplicate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["IncidentOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    not_a_duplicate_api_v1_incidents__incident_id__not_duplicate_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                incident_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
         responses: {
             /** @description Successful Response */
             200: {

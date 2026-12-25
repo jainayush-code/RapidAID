@@ -1,0 +1,103 @@
+{
+ "scores": {
+  "development": {
+   "answers": {
+    "serious": 57,
+    "missed": 45,
+    "missed_p1": 24,
+    "minor": 51,
+    "false_alarms": 0
+   },
+   "words": {
+    "serious": 57,
+    "missed": 0,
+    "missed_p1": 0,
+    "minor": 51,
+    "false_alarms": 0
+   }
+  },
+  "held_out": {
+   "answers": {
+    "serious": 57,
+    "missed": 48,
+    "missed_p1": 21,
+    "minor": 51,
+    "false_alarms": 0
+   },
+   "words": {
+    "serious": 57,
+    "missed": 2,
+    "missed_p1": 2,
+    "minor": 51,
+    "false_alarms": 0
+   }
+  },
+  "indirect": {
+   "answers": {
+    "serious": 20,
+    "missed": 19,
+    "missed_p1": 10,
+    "minor": 8,
+    "false_alarms": 0
+   },
+   "words": {
+    "serious": 20,
+    "missed": 19,
+    "missed_p1": 10,
+    "minor": 8,
+    "false_alarms": 3
+   }
+  }
+ },
+ "by_language": {
+  "en": {
+   "answers": {
+    "serious": 19,
+    "missed": 14,
+    "missed_p1": 5,
+    "minor": 17,
+    "false_alarms": 0
+   },
+   "words": {
+    "serious": 19,
+    "missed": 1,
+    "missed_p1": 1,
+    "minor": 17,
+    "false_alarms": 0
+   }
+  },
+  "hi": {
+   "answers": {
+    "serious": 19,
+    "missed": 17,
+    "missed_p1": 8,
+    "minor": 17,
+    "false_alarms": 0
+   },
+   "words": {
+    "serious": 19,
+    "missed": 1,
+    "missed_p1": 1,
+    "minor": 17,
+    "false_alarms": 0
+   }
+  },
+  "hinglish": {
+   "answers": {
+    "serious": 19,
+    "missed": 17,
+    "missed_p1": 8,
+    "minor": 17,
+    "false_alarms": 0
+   },
+   "words": {
+    "serious": 19,
+    "missed": 0,
+    "missed_p1": 0,
+    "minor": 17,
+    "false_alarms": 0
+   }
+  }
+ },
+ "model_run": null
+}

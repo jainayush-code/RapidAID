@@ -159,6 +159,53 @@ def one_by_one(
     return chosen
 
 
+DIVERT_SAVING_SECONDS = 300
+ALMOST_THERE_SECONDS = 120
+
+
+@dataclass(frozen=True)
+class OnTheWay:
+    """A unit driving to a patient whom it has not reached yet."""
+
+    candidate: Candidate  # with the travel time to the new, urgent case
+    severity: Severity  # of the case it is driving to
+    seconds_left: float
+    diverted_before: bool  # that patient has already lost a unit this way
+
+
+def worth_diverting(
+    incident: WaitingIncident, best_free: Candidate | None, on_the_way: Sequence[OnTheWay]
+) -> OnTheWay | None:
+    """A unit to take from a minor case for this P1, or None.
+
+    Only for a P1, only from a P3 or P4, never from a unit that is almost there, and never
+    twice from the same patient. It must save at least DIVERT_SAVING_SECONDS against the best
+    free unit. If that one is advanced and close, only another advanced unit may replace it.
+    """
+    if incident.severity != Severity.P1:
+        return None
+    limit = float("inf") if best_free is None else best_free.travel_seconds - DIVERT_SAVING_SECONDS
+    advanced_only = best_free is not None and suits_p1(best_free)
+    fitting = [
+        unit
+        for unit in on_the_way
+        if unit.severity >= Severity.P3
+        and unit.seconds_left > ALMOST_THERE_SECONDS
+        and not unit.diverted_before
+        and unit.candidate.travel_seconds <= limit
+        and (suits_p1(unit.candidate) or not advanced_only)
+    ]
+    return min(
+        fitting,
+        key=lambda u: (
+            not suits_p1(u.candidate),
+            u.candidate.travel_seconds,
+            u.candidate.ambulance_id,
+        ),
+        default=None,
+    )
+
+
 NOT_SUITED = 100_000.0  # more than any travel time, so suitable units are used up first
 IMPOSSIBLE = 1e9
 

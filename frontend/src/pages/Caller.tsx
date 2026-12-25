@@ -28,6 +28,7 @@ const isOver = (incident: Incident) => ["completed", "cancelled"].includes(incid
 
 export function Caller() {
   const [watching, setWatching] = useState<number | null>(null);
+  const [closed, setClosed] = useState<number | null>(null);
   const [sentAt, setSentAt] = useState(0);
   const { picture, connected } = useLivePicture();
   const incidents = useQuery({
@@ -51,7 +52,9 @@ export function Caller() {
   }, [latest]);
 
   if (incidents.isPending) return <p role="status">Loading…</p>;
-  if (latest && (!isOver(latest) || latest.id === watching)) {
+  // Also after a reload: only the caller knows whether theirs really was the same emergency.
+  const linked = latest?.duplicate_of != null && latest.id !== closed;
+  if (latest && (!isOver(latest) || latest.id === watching || linked)) {
     return (
       <>
         <Stale failed={incidents.isError} />
@@ -60,7 +63,10 @@ export function Caller() {
           picture={picture}
           connected={connected}
           sentAt={sentAt}
-          onClose={() => setWatching(null)}
+          onClose={() => {
+            setWatching(null);
+            setClosed(latest.id);
+          }}
         />
         <Updates />
       </>
@@ -167,6 +173,18 @@ function SosForm({ onSent }: { onSent: () => void }) {
 
 function explain(incident: Incident): [string, string] {
   const waiting = incident.status === "requested" || incident.status === "offered";
+  if (incident.duplicate_of !== null) {
+    return [
+      "Someone has already reported this",
+      "Help is on the way for that call. If yours is a different emergency, press the button now.",
+    ];
+  }
+  if (waiting && incident.diverted) {
+    return [
+      "Sending another ambulance",
+      "Yours was called to someone in mortal danger nearby. You keep your place and your bed.",
+    ];
+  }
   if (waiting && incident.replacing) {
     return [
       "Sending another ambulance",
@@ -234,6 +252,11 @@ function Tracking({ incident, picture, connected, sentAt, onClose }: TrackingPro
     onSuccess: (updated) => queryClient.setQueryData(["incidents"], { items: [updated] }),
   });
 
+  const different = useMutation({
+    mutationFn: () => api.post<Incident>(`/incidents/${incident.id}/not-duplicate`),
+    onSuccess: (updated) => queryClient.setQueryData(["incidents"], { items: [updated] }),
+  });
+
   const [title, detail] = explain(incident);
   const undo = Math.ceil(UNDO_SECONDS - (now - sentAt) / 1000);
   const canCancel =
@@ -269,7 +292,12 @@ function Tracking({ incident, picture, connected, sentAt, onClose }: TrackingPro
           </div>
         )}
       </dl>
-      <Problem error={cancel.error} />
+      {incident.duplicate_of !== null && (
+        <Button tone="danger" disabled={different.isPending} onClick={() => different.mutate()}>
+          Mine is a different emergency
+        </Button>
+      )}
+      <Problem error={cancel.error ?? different.error} />
       {isOver(incident) && <Button onClick={onClose}>Close</Button>}
       {canCancel && undo > 0 && (
         <Button onClick={() => cancel.mutate()} disabled={cancel.isPending}>

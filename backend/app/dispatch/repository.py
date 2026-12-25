@@ -67,6 +67,40 @@ UNITS = text("""
     FROM near ORDER BY metres
 """)
 
+
+@dataclass(frozen=True)
+class DivertibleUnit:
+    id: int
+    registration: str
+    equipment: str
+    latitude: float
+    longitude: float
+    incident_id: int
+    severity: int
+    diverted: bool
+    patient_latitude: float
+    patient_longitude: float
+
+
+# Units driving to a minor case. There are never many, and only a P1 asks for them.
+DIVERTIBLE = text("""
+    SELECT unit.id, registration, equipment, unit.latitude, unit.longitude,
+           trip.id, trip.severity, trip.diverted, trip.latitude, trip.longitude
+    FROM incidents trip
+    JOIN assignments ON incident_id = trip.id AND assignments.status = 'accepted'
+    JOIN ambulances unit ON unit.id = ambulance_id
+    WHERE trip.status = 'accepted' AND trip.severity >= 3 AND NOT trip.diverted
+      AND NOT trip.patient_aboard AND unit.last_seen_at >= :seen_since
+      AND NOT EXISTS (
+          SELECT FROM assignments refused
+          WHERE refused.incident_id = :incident_id AND refused.ambulance_id = unit.id
+            AND refused.status IN ('failed', 'rejected', 'expired')
+      )
+    ORDER BY unit.location <-> CAST(ST_SetSRID(ST_MakePoint(:longitude, :latitude), 4326)
+                                    AS geography)
+    LIMIT :how_many
+""")
+
 HOSPITALS = text("""
     SELECT hospitals.id, latitude, longitude,
            coalesce(CAST(:specialty AS text) = ANY (specialties), true) AS has_specialty,
@@ -123,3 +157,19 @@ async def nearby_hospitals(
         },
     )
     return [NearbyHospital(*row) for row in rows]
+
+
+async def divertible_units(
+    session: AsyncSession, incident: Incident, seen_since: datetime
+) -> list[DivertibleUnit]:
+    rows = await session.execute(
+        DIVERTIBLE,
+        {
+            "incident_id": incident.id,
+            "latitude": incident.latitude,
+            "longitude": incident.longitude,
+            "seen_since": seen_since,
+            "how_many": NEAREST_UNITS,
+        },
+    )
+    return [DivertibleUnit(*row) for row in rows]

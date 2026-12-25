@@ -23,6 +23,8 @@ jobs:
       - run: uv run pytest
       - name: Published simulator results still match the code
         run: uv run python -m app.simulation.compare --check
+      - name: Published triage results still match the code
+        run: uv run python -m app.triage.evaluate --check
 
   frontend:
     runs-on: ubuntu-latest

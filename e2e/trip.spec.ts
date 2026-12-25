@@ -294,3 +294,22 @@ test("strategies are compared on an invented day", async ({ browser }) => {
   await expect(dispatcher.getByText(/^Day 2: \d+ patients/)).toBeVisible();
   await expect(dispatcher.getByRole("heading", { name: "Results over 50 days" })).toBeVisible();
 });
+
+test("two reports of one accident are linked, and a caller can undo it", async ({ browser }) => {
+  const dispatcher = await signIn(browser, "dispatcher", DESK);
+  const callers = [await newCaller(browser), await newCaller(browser)];
+  for (const caller of callers) await sendSos(caller, "Man on the platform is not responding");
+  const panel = dispatcher.getByRole("region", { name: "Possible duplicate" });
+  await dispatcher
+    .getByRole("button", { name: /Maybe the same as/ })
+    .first()
+    .click();
+  await panel.getByRole("button", { name: /^Yes, close/ }).click();
+  await expect(dispatcher.getByText("Waiting 1")).toBeVisible();
+
+  const second = callers[1] as Page;
+  await second.getByRole("button", { name: "Mine is a different emergency" }).click();
+  await expect(second.getByRole("heading", { name: "Finding an ambulance" })).toBeVisible();
+  await expect(dispatcher.getByText("Waiting 2")).toBeVisible();
+  await expect(dispatcher.getByRole("button", { name: /Maybe the same as/ })).toBeHidden();
+});

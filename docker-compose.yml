@@ -132,6 +132,18 @@ services:
       retries: 10
     restart: unless-stopped
 
+  # Asks a language model for second opinions. Set LLM_URL, LLM_MODEL and LLM_KEY in .env, then
+  # start it with: docker compose --profile model up
+  triage:
+    <<: *event-program
+    profiles: [model]
+    environment:
+      <<: *backend-env
+      LLM_URL: ${LLM_URL:-}
+      LLM_MODEL: ${LLM_MODEL:-}
+      LLM_KEY: ${LLM_KEY:-}
+    command: python -m app.triage.worker
+
   # A city that moves by itself. Start it with: docker compose --profile demo up
   demo:
     profiles: [demo]

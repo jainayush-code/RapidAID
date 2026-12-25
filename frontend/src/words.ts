@@ -39,21 +39,50 @@ export const OUTCOME: Record<NonNullable<Decision["outcome"]>, string> = {
   failed: "replaced during the trip",
   cancelled: "request was cancelled",
   completed: "completed the trip",
+  diverted: "called back for a P1",
 };
 
 export const STRATEGY: Record<Strategy, string> = {
   nearest_first: "Nearest first",
-  priority_aware: "Priority aware (normal)",
+  priority_aware: "Priority aware",
   batch_optimal: "Batch matching (surge)",
+  with_diversion: "With diversion (normal)",
 };
 
 export const STRATEGY_COLOUR: Record<Strategy, string> = {
   nearest_first: "var(--color-nearest)",
   priority_aware: "var(--color-priority)",
   batch_optimal: "var(--color-batch)",
+  with_diversion: "var(--color-diversion)",
 };
 
 export const SCENARIO: Record<SimulatedDay["scenario"], string> = {
   ordinary_day: "Ordinary day",
   major_accident: "Major accident at 6 pm",
+};
+
+export const SIGN: Record<NonNullable<Incident["severity_sign"]>, string> = {
+  not_responding: "not responding",
+  not_breathing: "trouble breathing",
+  choking: "choking",
+  severe_bleeding: "heavy bleeding",
+  seizure: "seizure",
+  chest_pain: "chest pain",
+  stroke: "possible stroke",
+  head_injury: "head injury",
+  serious_injury: "serious injury",
+  poisoning: "poisoning or bite",
+  pregnancy: "pregnancy",
+  sick_baby: "sick baby",
+  breathless: "breathless",
+  other: "another danger sign",
+  none: "no clear sign",
+};
+
+/** Who set the severity, when it was not simply the caller's answers. */
+export const RAISED_BY: Record<Incident["severity_source"], string | null> = {
+  answers: null,
+  words: "Raised by words in the note",
+  model: "Raised by the language model",
+  dispatcher: "Set by a dispatcher",
 };

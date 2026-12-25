@@ -1,7 +1,7 @@
 """Settings come from the environment. The app refuses to start if one is wrong."""
 
 from functools import lru_cache
-from typing import Literal, Self
+from typing import Any, Literal, Self
 
 from pydantic import (
     Field,
@@ -24,9 +24,17 @@ class Settings(BaseSettings):
     data_key: SecretStr = Field(min_length=32)  # losing it makes medical notes unreadable
     # Set only for a public demo. It is shown to every visitor, and medical notes are not kept.
     demo_password: SecretStr | None = None
+    # A language model for second opinions on severity, at any service with the common chat
+    # interface. Without it the word list is used alone.
+    llm_url: HttpUrl | None = None
+    llm_key: SecretStr | None = None
+    llm_model: str | None = None
+    llm_options: dict[str, Any] = {"max_tokens": 1000}
+    llm_timeout_seconds: float = Field(default=8.0, gt=0, le=60)
     osrm_url: HttpUrl | None = None  # without it, travel times are estimated
     kafka_servers: str = "localhost:9092"
     otel_url: HttpUrl | None = None  # an OpenTelemetry collector, if there is one
+    diversion: bool = True  # may a unit be called back from a minor case for a P1?
     offer_seconds: int = Field(default=30, ge=1, le=300)
     position_max_age_seconds: int = Field(default=30, ge=5, le=600)
     alert_p1_seconds: int = Field(default=60, ge=1)
@@ -35,7 +43,9 @@ class Settings(BaseSettings):
     dispatch_interval_seconds: float = Field(default=0.5, gt=0, le=10)
     health_timeout_seconds: float = Field(default=2.0, gt=0, le=10)
 
-    @field_validator("osrm_url", "otel_url", "demo_password", mode="before")
+    @field_validator(
+        "osrm_url", "otel_url", "demo_password", "llm_url", "llm_key", "llm_model", mode="before"
+    )
     @classmethod
     def blank_means_unset(cls, value: object) -> object:
         return value or None

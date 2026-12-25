@@ -28,5 +28,11 @@ class Incident(Base):
     )
     patient_aboard: Mapped[bool] = mapped_column(default=False, server_default=false())
     traceparent: Mapped[str | None] = mapped_column(Text)
+    severity_source: Mapped[str] = mapped_column(Text, default="answers")
+    severity_sign: Mapped[str | None] = mapped_column(Text)
+    model_asked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    diverted: Mapped[bool] = mapped_column(default=False, server_default=false())
+    duplicate_of: Mapped[int | None] = mapped_column(ForeignKey("incidents.id"))
+    duplicates_checked: Mapped[bool] = mapped_column(default=False, server_default=false())
     latitude: Mapped[float]
     longitude: Mapped[float]

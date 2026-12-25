@@ -71,6 +71,7 @@ ALLOWED = {
     ("at_pickup", "cancel", "cancelled"),
     ("to_hospital", "complete", "completed"),
     ("to_hospital", "break_down", "requested"),
+    ("cancelled", "reopen", "requested"),
 }
 
 

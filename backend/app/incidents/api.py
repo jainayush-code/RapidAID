@@ -12,8 +12,10 @@ from app.hospitals.domain import BedType
 from app.identity.domain import Role
 from app.identity.security import Caller, CurrentUser, Dispatcher
 from app.incidents import repository, service
-from app.incidents.domain import Answer, Kind, TripStatus, bed_needed, triage
+from app.incidents.domain import Answer, Kind, Severity, TripStatus, bed_needed, triage
 from app.incidents.models import Incident
+from app.triage.domain import Sign, Source, raised
+from app.triage.words import second_opinion
 
 router = APIRouter(prefix="/incidents", tags=["incidents"])
 SOS_PER_MINUTE = 5
@@ -44,6 +46,10 @@ class IncidentOut(BaseModel):
     hospital: str | None
     patient_aboard: bool
     replacing: bool
+    diverted: bool  # its unit was called back for a P1
+    duplicate_of: int | None
+    severity_source: Source
+    severity_sign: Sign | None
 
 
 class IncidentPage(BaseModel):
@@ -53,6 +59,14 @@ class IncidentPage(BaseModel):
 
 class Reassign(BaseModel):
     reason: str = Field(min_length=3, max_length=200)
+
+
+class ChangeSeverity(Reassign):
+    severity: Severity
+
+
+class Duplicate(BaseModel):
+    of: int
 
 
 class NoteOut(BaseModel):
@@ -94,7 +108,10 @@ async def send_sos(
         return await limiter.allow(f"sos:{user.id}", SOS_PER_MINUTE, 60, fail_open=True)
 
     settings = request.app.state.settings
-    severity = triage(body.awake, body.breathing, body.bleeding, body.kind)
+    by_answers = triage(body.awake, body.breathing, body.bleeding, body.kind)
+    opinion = second_opinion(body.note)  # takes microseconds and needs no other service
+    severity = raised(by_answers, opinion)
+    changed = opinion is not None and severity < by_answers
     try:
         incident, created = await service.save_sos(
             session,
@@ -103,6 +120,8 @@ async def send_sos(
             request_digest=digest(body.model_dump_json()),
             kind=body.kind,
             severity=severity,
+            severity_source=Source.WORDS if changed else Source.ANSWERS,
+            severity_sign=opinion.sign if opinion and changed else None,
             bed_type=bed_needed(severity, body.bleeding, body.kind),
             latitude=body.latitude,
             longitude=body.longitude,
@@ -152,6 +171,38 @@ async def reassign(
     await find(session, user, incident_id)
     driver_id = await service.reassign(session, incident_id, user, body.reason)
     await request.app.state.live.trip_changed(driver_id)
+    return show(await find(session, user, incident_id))
+
+
+@router.put("/{incident_id}/severity")
+async def change_severity(
+    incident_id: int, body: ChangeSeverity, request: Request, user: Dispatcher, session: Db
+) -> IncidentOut:
+    """A dispatcher knows more than any rule, and may also lower it."""
+    await find(session, user, incident_id)
+    driver_id = await service.change_severity(
+        session, incident_id, user, body.severity, body.reason
+    )
+    await request.app.state.live.trip_changed(driver_id)
+    return show(await find(session, user, incident_id))
+
+
+@router.post("/{incident_id}/duplicate")
+async def close_as_duplicate(
+    incident_id: int, body: Duplicate, request: Request, user: Dispatcher, session: Db
+) -> IncidentOut:
+    """This case is about the same patient as another one, which stays open."""
+    await find(session, user, incident_id)
+    driver_id = await service.close_as_duplicate(session, incident_id, body.of, user)
+    await request.app.state.live.trip_changed(driver_id)
+    return show(await find(session, user, incident_id))
+
+
+@router.post("/{incident_id}/not-duplicate")
+async def not_a_duplicate(incident_id: int, user: Caller, session: Db) -> IncidentOut:
+    """The caller may say so too: nobody may lose help because two calls looked alike."""
+    await find(session, user, incident_id)
+    await service.not_a_duplicate(session, incident_id, user)
     return show(await find(session, user, incident_id))
 
 

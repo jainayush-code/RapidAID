@@ -558,6 +558,170 @@
         }
       }
     },
+    "/api/v1/incidents/{incident_id}/severity": {
+      "put": {
+        "tags": [
+          "incidents"
+        ],
+        "summary": "Change Severity",
+        "description": "A dispatcher knows more than any rule, and may also lower it.",
+        "operationId": "change_severity_api_v1_incidents__incident_id__severity_put",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "incident_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Incident Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ChangeSeverity"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IncidentOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/incidents/{incident_id}/duplicate": {
+      "post": {
+        "tags": [
+          "incidents"
+        ],
+        "summary": "Close As Duplicate",
+        "description": "This case is about the same patient as another one, which stays open.",
+        "operationId": "close_as_duplicate_api_v1_incidents__incident_id__duplicate_post",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "incident_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Incident Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Duplicate"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IncidentOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/incidents/{incident_id}/not-duplicate": {
+      "post": {
+        "tags": [
+          "incidents"
+        ],
+        "summary": "Not A Duplicate",
+        "description": "The caller may say so too: nobody may lose help because two calls looked alike.",
+        "operationId": "not_a_duplicate_api_v1_incidents__incident_id__not_duplicate_post",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "incident_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Incident Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IncidentOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/incidents/{incident_id}/note": {
       "get": {
         "tags": [
@@ -1861,7 +2025,8 @@
           "expired",
           "failed",
           "cancelled",
-          "completed"
+          "completed",
+          "diverted"
         ],
         "title": "AssignmentStatus"
       },
@@ -1953,6 +2118,25 @@
         ],
         "title": "Change",
         "description": "Difference from nearest-first on the same day, with a 95% confidence interval."
+      },
+      "ChangeSeverity": {
+        "properties": {
+          "reason": {
+            "type": "string",
+            "maxLength": 200,
+            "minLength": 3,
+            "title": "Reason"
+          },
+          "severity": {
+            "$ref": "#/components/schemas/Severity"
+          }
+        },
+        "type": "object",
+        "required": [
+          "reason",
+          "severity"
+        ],
+        "title": "ChangeSeverity"
       },
       "Considered": {
         "properties": {
@@ -2098,6 +2282,19 @@
           "longitude"
         ],
         "title": "Destination"
+      },
+      "Duplicate": {
+        "properties": {
+          "of": {
+            "type": "integer",
+            "title": "Of"
+          }
+        },
+        "type": "object",
+        "required": [
+          "of"
+        ],
+        "title": "Duplicate"
       },
       "Equipment": {
         "type": "string",
@@ -2245,6 +2442,34 @@
           "replacing": {
             "type": "boolean",
             "title": "Replacing"
+          },
+          "diverted": {
+            "type": "boolean",
+            "title": "Diverted"
+          },
+          "duplicate_of": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Duplicate Of"
+          },
+          "severity_source": {
+            "$ref": "#/components/schemas/Source"
+          },
+          "severity_sign": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Sign"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "type": "object",
@@ -2260,7 +2485,11 @@
           "unit",
           "hospital",
           "patient_aboard",
-          "replacing"
+          "replacing",
+          "diverted",
+          "duplicate_of",
+          "severity_source",
+          "severity_sign"
         ],
         "title": "IncidentOut"
       },
@@ -2494,6 +2723,34 @@
               }
             ],
             "title": "Eta Seconds"
+          },
+          "severity_source": {
+            "$ref": "#/components/schemas/Source"
+          },
+          "severity_sign": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Sign"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "diverted": {
+            "type": "boolean",
+            "title": "Diverted"
+          },
+          "maybe_duplicate_of": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Maybe Duplicate Of"
           }
         },
         "type": "object",
@@ -2511,7 +2768,11 @@
           "unit",
           "hospital_id",
           "hospital",
-          "eta_seconds"
+          "eta_seconds",
+          "severity_source",
+          "severity_sign",
+          "diverted",
+          "maybe_duplicate_of"
         ],
         "title": "LiveIncident"
       },
@@ -2979,6 +3240,16 @@
         ],
         "title": "ScenarioResult"
       },
+      "Severity": {
+        "type": "integer",
+        "enum": [
+          1,
+          2,
+          3,
+          4
+        ],
+        "title": "Severity"
+      },
       "SeverityTimes": {
         "properties": {
           "severity": {
@@ -3035,6 +3306,28 @@
           "online"
         ],
         "title": "Shift"
+      },
+      "Sign": {
+        "type": "string",
+        "enum": [
+          "not_responding",
+          "not_breathing",
+          "choking",
+          "severe_bleeding",
+          "seizure",
+          "chest_pain",
+          "stroke",
+          "head_injury",
+          "serious_injury",
+          "poisoning",
+          "pregnancy",
+          "sick_baby",
+          "breathless",
+          "other",
+          "none"
+        ],
+        "title": "Sign",
+        "description": "The only reasons a second opinion can give. A fixed list, so that text written by a\ncaller can never appear on a screen as if the system had said it."
       },
       "SignIn": {
         "properties": {
@@ -3165,6 +3458,16 @@
         ],
         "title": "Sos"
       },
+      "Source": {
+        "type": "string",
+        "enum": [
+          "answers",
+          "words",
+          "model",
+          "dispatcher"
+        ],
+        "title": "Source"
+      },
       "Spread": {
         "properties": {
           "median": {
@@ -3212,7 +3515,8 @@
         "enum": [
           "nearest_first",
           "priority_aware",
-          "batch_optimal"
+          "batch_optimal",
+          "with_diversion"
         ],
         "title": "StrategyName"
       },
@@ -3258,6 +3562,10 @@
             "type": "number",
             "title": "P1 Average"
           },
+          "minor_average": {
+            "type": "number",
+            "title": "Minor Average"
+          },
           "p1_p90": {
             "type": "number",
             "title": "P1 P90"
@@ -3273,6 +3581,7 @@
           "p90",
           "longest",
           "p1_average",
+          "minor_average",
           "p1_p90",
           "p1_advanced_in_time"
         ],
@@ -3306,6 +3615,10 @@
           "longitude": {
             "type": "number",
             "title": "Longitude"
+          },
+          "called_back": {
+            "type": "boolean",
+            "title": "Called Back"
           },
           "patient_aboard": {
             "type": "boolean",
@@ -3353,6 +3666,7 @@
           "kind",
           "latitude",
           "longitude",
+          "called_back",
           "patient_aboard",
           "seconds_to_answer",
           "travel_seconds",

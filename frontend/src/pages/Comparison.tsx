@@ -12,6 +12,7 @@ const MEASURES: Record<Measure, string> = {
   longest: "Longest wait",
   p1_average: "P1 average",
   p1_p90: "90% of P1 reached within",
+  minor_average: "P3 and P4 average",
   p1_advanced_in_time: "P1 reached by an advanced unit within 15 minutes",
 };
 const LAST_DAY = 9999;

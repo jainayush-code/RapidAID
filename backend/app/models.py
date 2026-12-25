@@ -11,6 +11,7 @@ from app.events.outbox import OutboxEvent
 from app.fleet.models import Ambulance
 from app.hospitals.models import BedInventory, Hospital
 from app.identity.models import RefreshToken, User
+from app.incidents.duplicates import DuplicateSuggestion
 from app.incidents.models import Incident
 from app.notifications.models import Notification
 
@@ -24,6 +25,7 @@ __all__ = [
     "BedInventory",
     "CityMode",
     "DispatchDecision",
+    "DuplicateSuggestion",
     "Hospital",
     "Incident",
     "Notification",

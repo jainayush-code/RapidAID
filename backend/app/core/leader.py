@@ -15,6 +15,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 log = logging.getLogger(__name__)
 DISPATCHER = 7_210_001
 RELAY = 7_210_002
+TRIAGE = 7_210_003
 
 
 async def lead(

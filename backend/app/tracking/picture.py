@@ -15,8 +15,10 @@ from app.fleet.domain import Equipment, UnitStatus
 from app.fleet.models import Ambulance
 from app.hospitals.models import Hospital
 from app.incidents.domain import Kind, TripStatus
+from app.incidents.duplicates import DuplicateSuggestion
 from app.incidents.models import Incident
 from app.tracking.positions import Fix
+from app.triage.domain import Sign, Source
 
 FINISHED = (TripStatus.COMPLETED, TripStatus.CANCELLED)
 # A unit that has been silent this long is shown as out of contact, not as moving.
@@ -34,6 +36,9 @@ INCIDENT = (
     Incident.waiting_since,
     Incident.created_at,
     Incident.patient_aboard,
+    Incident.severity_source,
+    Incident.severity_sign,
+    Incident.diverted,
 )
 UNIT = (
     Ambulance.id,
@@ -72,6 +77,10 @@ class LiveIncident(BaseModel):
     hospital_id: int | None
     hospital: str | None
     eta_seconds: int | None  # to the patient, then to the hospital
+    severity_source: Source
+    severity_sign: Sign | None
+    diverted: bool
+    maybe_duplicate_of: int | None  # for staff only
 
 
 class LiveHospital(BaseModel):
@@ -114,7 +123,7 @@ class City:
         return LivePicture(
             at=self.picture.at,
             surge=self.picture.surge,
-            incidents=own,
+            incidents=[i.model_copy(update={"maybe_duplicate_of": None}) for i in own],
             units=[u for u in self.picture.units if u.id in units],
             hospitals=[h for h in self.picture.hospitals if h.id in hospitals],
             alerts=[],
@@ -127,7 +136,12 @@ async def take(session: AsyncSession, fixes: Mapping[int, Fix], etas: Mapping[in
     now = datetime.now(UTC)
     trips = (
         await session.execute(
-            select(*INCIDENT, Assignment.ambulance_id, BedHold.hospital_id)
+            select(
+                *INCIDENT,
+                Assignment.ambulance_id,
+                BedHold.hospital_id,
+                DuplicateSuggestion.other_id,
+            )
             .outerjoin(
                 Assignment,
                 (Assignment.incident_id == Incident.id) & Assignment.status.in_(ACTIVE),
@@ -135,6 +149,11 @@ async def take(session: AsyncSession, fixes: Mapping[int, Fix], etas: Mapping[in
             .outerjoin(
                 BedHold,
                 (BedHold.incident_id == Incident.id) & (BedHold.status == HoldStatus.HELD),
+            )
+            .outerjoin(
+                DuplicateSuggestion,
+                (DuplicateSuggestion.incident_id == Incident.id)
+                & DuplicateSuggestion.dismissed_at.is_(None),
             )
             .where(Incident.status.not_in(FINISHED))
             .order_by(Incident.severity, Incident.id)
@@ -155,6 +174,8 @@ async def take(session: AsyncSession, fixes: Mapping[int, Fix], etas: Mapping[in
     names = {unit.id: unit.registration for unit in units}
     places = {hospital.id: hospital.name for hospital in hospitals}
     on_trip = {unit_id: incident.id for incident in trips if (unit_id := incident.ambulance_id)}
+
+    still_open = {incident.id for incident in trips}
 
     def show_unit(unit: Any) -> LiveUnit:
         assert unit.latitude is not None and unit.longitude is not None and unit.last_seen_at  # noqa: S101
@@ -191,6 +212,10 @@ async def take(session: AsyncSession, fixes: Mapping[int, Fix], etas: Mapping[in
                 unit=names.get(incident.ambulance_id),
                 hospital_id=incident.hospital_id,
                 hospital=places.get(incident.hospital_id),
+                severity_source=Source(incident.severity_source),
+                severity_sign=Sign(incident.severity_sign) if incident.severity_sign else None,
+                diverted=incident.diverted,
+                maybe_duplicate_of=incident.other_id if incident.other_id in still_open else None,
                 eta_seconds=round(etas[incident.id]) if incident.id in etas else None,
             )
             for incident in trips

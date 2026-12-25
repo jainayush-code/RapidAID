@@ -18,6 +18,7 @@ class AssignmentStatus(StrEnum):
     FAILED = "failed"
     CANCELLED = "cancelled"
     COMPLETED = "completed"
+    DIVERTED = "diverted"  # called back for a P1
 
 
 ACTIVE = (AssignmentStatus.OFFERED, AssignmentStatus.ACCEPTED)

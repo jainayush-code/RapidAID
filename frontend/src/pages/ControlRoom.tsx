@@ -12,8 +12,8 @@ import { minutes } from "../geo";
 import { LiveMap } from "../LiveMap";
 import { useLivePicture, useNow } from "../live";
 import { ResponseReport } from "../ResponseReport";
-import { Button, Card, Field, Problem, Severity } from "../ui";
-import { ALERT, KIND, OUTCOME, STATUS, time } from "../words";
+import { Button, Card, Field, Problem, Select, Severity } from "../ui";
+import { ALERT, KIND, OUTCOME, RAISED_BY, SIGN, STATUS, time } from "../words";
 import { Comparison } from "./Comparison";
 
 function clock(from: string, to: string) {
@@ -87,7 +87,7 @@ function LiveCity() {
           </p>
         </section>
         {selected ? (
-          <Details key={selected.id} incident={selected} />
+          <Details key={selected.id} incident={selected} onOpen={setChosen} />
         ) : (
           <Card title="Details">
             <p className="text-quiet">Choose an incident to see it here.</p>
@@ -220,11 +220,19 @@ function QueueItem({ incident, at, selected, onSelect }: ItemProps) {
         {waiting && `, ${clock(incident.waiting_since, at)}`}
         {incident.eta_seconds !== null && `, ${minutes(incident.eta_seconds)}`}
       </span>
+      {incident.maybe_duplicate_of !== null && (
+        <span className="text-sm font-semibold text-warning">
+          Maybe the same as #{incident.maybe_duplicate_of}
+        </span>
+      )}
     </button>
   );
 }
 
-function Details({ incident }: { incident: LiveIncident }) {
+type DetailsProps = { incident: LiveIncident; onOpen: (incident: number) => void };
+
+function Details({ incident, onOpen }: DetailsProps) {
+  const raisedBy = RAISED_BY[incident.severity_source];
   const decisions = useDecisions(incident.id, `${incident.status}-${incident.unit_id}`);
   const note = useMutation({
     mutationFn: () => api.get<{ note: string | null }>(`/incidents/${incident.id}/note`),
@@ -234,6 +242,25 @@ function Details({ incident }: { incident: LiveIncident }) {
       <p className="flex items-center gap-2">
         <Severity level={incident.severity} /> {STATUS[incident.status]}
       </p>
+      {raisedBy && (
+        <p className="text-sm text-quiet">
+          {raisedBy}
+          {incident.severity_sign && `: ${SIGN[incident.severity_sign]}`}.
+        </p>
+      )}
+      {incident.maybe_duplicate_of !== null && (
+        <MaybeDuplicate
+          id={incident.id}
+          other={incident.maybe_duplicate_of}
+          canClose={["requested", "offered", "accepted"].includes(incident.status)}
+          onOpen={onOpen}
+        />
+      )}
+      {incident.diverted && incident.unit_id === null && (
+        <p className="font-semibold text-warning">
+          Its unit was called back for a P1. It keeps its bed and its place in the queue.
+        </p>
+      )}
       {incident.patient_aboard && (
         <p className="font-semibold text-warning">
           The patient is in a stopped ambulance. The replacement collects them there.
@@ -265,6 +292,44 @@ function Details({ incident }: { incident: LiveIncident }) {
   );
 }
 
+type DuplicateProps = {
+  id: number;
+  other: number;
+  canClose: boolean;
+  onOpen: (incident: number) => void;
+};
+
+function MaybeDuplicate({ id, other, canClose, onOpen }: DuplicateProps) {
+  const answer = useMutation({
+    mutationFn: (same: boolean) =>
+      same
+        ? api.post(`/incidents/${id}/duplicate`, { of: other })
+        : api.post(`/incidents/${id}/not-duplicate`),
+    onSuccess: (_, same) => same && onOpen(other),
+  });
+  return (
+    <section
+      aria-label="Possible duplicate"
+      className="grid gap-2 rounded-lg border border-warning p-3"
+    >
+      <p>
+        <strong>Is this the same patient as #{other}?</strong> The reports are close together in
+        place, time and words. If you are not sure, keep both.
+      </p>
+      <Button onClick={() => onOpen(other)}>Look at #{other}</Button>
+      <Button disabled={answer.isPending} onClick={() => answer.mutate(false)}>
+        No, different patients
+      </Button>
+      {canClose && (
+        <Button disabled={answer.isPending} onClick={() => answer.mutate(true)}>
+          Yes, close #{id}
+        </Button>
+      )}
+      <Problem error={answer.error} />
+    </section>
+  );
+}
+
 function useDecisions(incident: number, version: string) {
   return useQuery({
     queryKey: ["decisions", incident, version],
@@ -275,13 +340,16 @@ function useDecisions(incident: number, version: string) {
 
 function Actions({ incident }: { incident: LiveIncident }) {
   const queryClient = useQueryClient();
-  const [doing, setDoing] = useState<"reassign" | "cancel" | null>(null);
+  const [doing, setDoing] = useState<"reassign" | "severity" | "cancel" | null>(null);
+  const [level, setLevel] = useState("");
   const [reason, setReason] = useState("");
   const act = useMutation({
     mutationFn: () =>
       doing === "reassign"
         ? api.post(`/incidents/${incident.id}/reassign`, { reason })
-        : api.post(`/incidents/${incident.id}/cancel`),
+        : doing === "severity"
+          ? api.put(`/incidents/${incident.id}/severity`, { severity: Number(level), reason })
+          : api.post(`/incidents/${incident.id}/cancel`),
     onSuccess: () => {
       setDoing(null);
       setReason("");
@@ -297,6 +365,7 @@ function Actions({ incident }: { incident: LiveIncident }) {
             Replace this unit
           </Button>
         )}
+        <Button onClick={() => setDoing("severity")}>Change severity</Button>
         {canCancel && <Button onClick={() => setDoing("cancel")}>Cancel incident</Button>}
       </div>
     );
@@ -318,13 +387,30 @@ function Actions({ incident }: { incident: LiveIncident }) {
           value={reason}
           onChange={(event) => setReason(event.target.value)}
         />
+      ) : doing === "severity" ? (
+        <>
+          <Select
+            label="New severity"
+            value={level}
+            onChange={setLevel}
+            options={{ 1: "P1, life in danger", 2: "P2, serious", 3: "P3, can wait", 4: "P4" }}
+          />
+          <Field
+            label="Why?"
+            required
+            minLength={3}
+            maxLength={200}
+            value={reason}
+            onChange={(event) => setReason(event.target.value)}
+          />
+        </>
       ) : (
         <p>Cancel #{incident.id}? No ambulance will go.</p>
       )}
       <Problem error={act.error} />
       <div className="grid grid-cols-2 gap-2">
         <Button type="submit" tone="danger" disabled={act.isPending}>
-          {doing === "reassign" ? "Replace" : "Yes, cancel"}
+          {doing === "reassign" ? "Replace" : doing === "severity" ? "Change" : "Yes, cancel"}
         </Button>
         <Button
           onClick={() => {

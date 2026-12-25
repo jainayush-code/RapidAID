@@ -24,6 +24,10 @@ const INCIDENT = {
   hospital: null,
   patient_aboard: false,
   replacing: false,
+  diverted: false,
+  duplicate_of: null,
+  severity_source: "answers",
+  severity_sign: null,
 };
 
 let calls: { route: string; init: RequestInit }[];
@@ -87,6 +91,10 @@ const LIVE = {
   hospital_id: null,
   hospital: null,
   eta_seconds: 360,
+  severity_source: "answers",
+  severity_sign: null,
+  diverted: false,
+  maybe_duplicate_of: null,
 };
 const PICTURE = {
   at: "2026-12-25T10:01:05Z",
@@ -350,6 +358,69 @@ test("surge mode is suggested when cases outnumber free units", async () => {
   expect(await screen.findByText("Surge mode is on.")).toBeTruthy();
 });
 
+test("a dispatcher decides about a possible duplicate, and sees why a case was raised", async () => {
+  const second = {
+    ...LIVE,
+    id: 9,
+    status: "requested",
+    unit_id: null,
+    unit: null,
+    severity: 2,
+    severity_source: "words",
+    severity_sign: "stroke",
+    maybe_duplicate_of: 7,
+  };
+  show(<App />, {
+    "POST /auth/refresh": TOKEN,
+    "GET /auth/me": me("dispatcher"),
+    "POST /incidents/9/duplicate": () => Response.json(INCIDENT),
+  });
+  const socket = await FakeSocket.next(1);
+  socket.say({ ...PICTURE, incidents: [LIVE, second] });
+  expect(await screen.findByText("Maybe the same as #7")).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: /#9/ }));
+  expect(screen.getByText(/Raised by words in the note: possible stroke/)).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "Yes, close #9" }));
+  await waitFor(() =>
+    expect(calls.some((call) => call.route === "POST /incidents/9/duplicate")).toBe(true),
+  );
+  const sent = calls.find((call) => call.route === "POST /incidents/9/duplicate");
+  expect(JSON.parse(String(sent?.init.body))).toEqual({ of: 7 });
+});
+
+test("a caller whose request was closed as a duplicate can open it again", async () => {
+  let incident = { ...INCIDENT, status: "requested", duplicate_of: null as number | null };
+  show(<App />, {
+    "POST /auth/refresh": TOKEN,
+    "GET /auth/me": me("caller"),
+    "GET /incidents": () => Response.json({ items: [incident] }),
+    "GET /notifications": () => Response.json({ items: [], unread: 0 }),
+    "POST /incidents/7/not-duplicate": () => {
+      incident = { ...incident, status: "requested", duplicate_of: null };
+      return Response.json(incident);
+    },
+  });
+  expect(await screen.findByRole("heading", { name: "Finding an ambulance" })).toBeTruthy();
+  const socket = await FakeSocket.next(1);
+  socket.say({ ...PICTURE, incidents: [{ ...LIVE, status: "requested" }] });
+  incident = { ...incident, status: "cancelled", duplicate_of: 3 };
+  socket.say({ ...PICTURE, incidents: [] });
+  fireEvent.click(await screen.findByRole("button", { name: "Mine is a different emergency" }));
+  expect(await screen.findByRole("heading", { name: "Finding an ambulance" })).toBeTruthy();
+});
+
+test("the choice survives a reload", async () => {
+  const linked = { ...INCIDENT, status: "cancelled", duplicate_of: 3 };
+  show(<App />, {
+    "POST /auth/refresh": TOKEN,
+    "GET /auth/me": me("caller"),
+    "GET /incidents": () => Response.json({ items: [linked] }),
+  });
+  expect(await screen.findByRole("button", { name: "Mine is a different emergency" })).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "Close" }));
+  expect(await screen.findByRole("heading", { name: "Get help" })).toBeTruthy();
+});
+
 test("two strategies are compared on the same day", async () => {
   const summary = {
     average: 12,
@@ -357,6 +428,7 @@ test("two strategies are compared on the same day", async () => {
     longest: 50,
     p1_average: 11,
     p1_p90: 20,
+    minor_average: 17,
     p1_advanced_in_time: 40,
   };
   const names = ["nearest_first", "priority_aware", "batch_optimal"];

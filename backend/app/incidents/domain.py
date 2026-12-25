@@ -76,6 +76,7 @@ class TripEvent(StrEnum):
     DIVERT = "divert"
     REASSIGN = "reassign"
     CANCEL = "cancel"
+    REOPEN = "reopen"  # only a case that was closed as a duplicate
 
 
 # Every allowed move. Anything missing is refused.
@@ -110,7 +111,7 @@ MOVES: dict[TripStatus, dict[TripEvent, TripStatus]] = {
         TripEvent.REASSIGN: TripStatus.REQUESTED,
     },
     TripStatus.COMPLETED: {},
-    TripStatus.CANCELLED: {},
+    TripStatus.CANCELLED: {TripEvent.REOPEN: TripStatus.REQUESTED},
 }
 
 

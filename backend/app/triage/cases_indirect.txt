@@ -1,0 +1,30 @@
+# Invented calls that describe the danger, or its absence, in a roundabout way. Same format as
+# cases.txt. They were written after the first word list and never used to improve it.
+en|1|yyn|illness|His body has gone cold and his eyes are half open, please come
+en|1|yyn|illness|We keep calling his name but it is like he is asleep, only strange snoring sounds
+en|1|yyn|injury|The rope was around his neck, we cut it down just now
+en|1|yyn|illness|She ate something and is holding her neck with both hands, no voice coming
+en|2|yyn|illness|Mother is talking but the words make no sense since breakfast and the cup keeps falling from one hand
+en|2|yyn|illness|Dad says it feels like an elephant is on him and his shirt is wet through
+en|2|yyn|illness|My stool is black like tar and I almost fell in the bathroom
+en|2|yyn|accident|The steering wheel hit him hard, he says he is okay but he is grey and shivering
+en|3|yyn|illness|I am dying of boredom and this cold, my nose is completely blocked
+en|3|yyn|injury|My chest of drawers fell on my foot, the big toe is purple
+en|4|yyn|transfer|Uncle had a stroke last year, he needs a lift for his routine follow-up
+en|3|yyn|illness|I read about heart attacks and got scared, but it was only gas and it has gone
+hi|1|yyn|illness|शरीर ठंडा पड़ गया है और आँखें आधी खुली हैं, जल्दी आइए
+hi|1|yyn|illness|नाम पुकार रहे हैं पर जैसे गहरी नींद में हों, बस खर्राटे जैसी आवाज आ रही है
+hi|1|yyn|injury|गले में रस्सी थी, अभी अभी नीचे उतारा है
+hi|2|yyn|illness|सुबह से बातें समझ नहीं आ रहीं और एक हाथ से कप छूट जा रहा है
+hi|2|yyn|illness|पापा कह रहे हैं जैसे छाती पर हाथी बैठा है, कमीज पसीने से तर है
+hi|2|yyn|illness|मल काला तारकोल जैसा आ रहा है और बाथरूम में गिरते गिरते बची
+hi|3|yyn|illness|जुकाम से जान निकल रही है, नाक पूरी बंद है
+hi|4|yyn|transfer|चाचा को पिछले साल लकवा हुआ था, नियमित जाँच के लिए ले जाना है
+hinglish|1|yyn|illness|Body thandi pad gayi hai aur aankhen aadhi khuli hain, please jaldi aao
+hinglish|1|yyn|illness|Naam bula rahe hain par jaise gehri neend mein ho, bas kharrate jaisi awaaz
+hinglish|1|yyn|injury|Gale mein rassi thi, abhi neeche utara hai
+hinglish|2|yyn|illness|Subah se ulti seedhi baatein kar rahi hain aur ek haath se cup gir jata hai
+hinglish|2|yyn|illness|Papa bol rahe hain jaise upar haathi baitha ho, shirt paseene se geeli hai
+hinglish|2|yyn|illness|Potty kaali tar jaisi aa rahi hai aur bathroom mein girte girte bachi
+hinglish|3|yyn|illness|Zukaam se jaan nikal rahi hai, naak poori band hai
+hinglish|4|yyn|transfer|Uncle ko last year stroke hua tha, routine follow-up ke liye le jana hai

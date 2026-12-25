@@ -28,6 +28,11 @@ def messages_for(event: Event) -> Messages:
     match event.type:
         case EventType.ASSIGNMENT_ACCEPTED:
             return Messages(caller=f"Ambulance {data.unit} is on the way.")
+        case EventType.TRIP_REASSIGNED if data.reason == "diverted":
+            return Messages(
+                caller="Your ambulance was called to someone in mortal danger nearby. "
+                "You keep your place, and another one is being sent."
+            )
         case EventType.TRIP_REASSIGNED:
             return Messages(caller="Your ambulance had a problem. Another one is being sent.")
         case EventType.TRIP_ADVANCED if data.trip_status == TripStatus.AT_PICKUP:
@@ -48,6 +53,13 @@ def messages_for(event: Event) -> Messages:
             return Messages(
                 caller="Arrived at hospital.", hospital=f"The {bed} patient has been handed over."
             )
+        case EventType.INCIDENT_CANCELLED if data.reason == "duplicate":
+            return Messages(
+                caller="This was reported before, and help is on the way for that call. "
+                "If yours is a different emergency, say so in the app."
+            )
+        case EventType.INCIDENT_ESCALATED if data.reason == "reopened":
+            return Messages(caller="Your request is open again. An ambulance is being found.")
         case EventType.INCIDENT_CANCELLED:
             return Messages(caller="Your request was cancelled.")
         case _:

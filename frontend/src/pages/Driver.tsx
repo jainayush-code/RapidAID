@@ -211,6 +211,12 @@ function TripCard(props: TripCardProps) {
   const left = Math.max(0, Math.ceil((trip.seconds_to_answer ?? 0) - (now - readAt) / 1000));
   return (
     <Card>
+      {trip.called_back && (
+        <p role="alert" className="font-semibold text-critical">
+          Change of plan: this patient is in mortal danger and you are close. Another unit will go
+          to your last patient.
+        </p>
+      )}
       <p className="flex items-center gap-2 text-lg font-semibold">
         <Severity level={trip.severity} /> {KIND[trip.kind]}
       </p>

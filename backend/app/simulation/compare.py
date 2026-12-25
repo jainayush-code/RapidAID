@@ -33,6 +33,7 @@ class Summary(BaseModel):
     p90: float
     longest: float
     p1_average: float
+    minor_average: float  # P3 and P4
     p1_p90: float
     # Percent of P1 patients reached within 15 minutes by a unit with advanced equipment.
     p1_advanced_in_time: float
@@ -72,6 +73,7 @@ def summarise(served: Sequence[Served]) -> Summary:
     minutes = [s.response_seconds / 60 for s in served]
     urgent = [s for s in served if s.incident.severity == Severity.P1]
     urgent_minutes = [s.response_seconds / 60 for s in urgent] or [0.0]
+    minor = [s.response_seconds / 60 for s in served if s.incident.severity >= Severity.P3]
     good = sum(
         s.unit.equipment == "advanced" and s.response_seconds <= IN_TIME_SECONDS for s in urgent
     )
@@ -80,6 +82,7 @@ def summarise(served: Sequence[Served]) -> Summary:
         p90=nearest_rank(minutes, 0.9),
         longest=max(minutes),
         p1_average=statistics.fmean(urgent_minutes),
+        minor_average=statistics.fmean(minor or [0.0]),
         p1_p90=nearest_rank(urgent_minutes, 0.9),
         p1_advanced_in_time=100 * good / max(1, len(urgent)),
     )
@@ -138,12 +141,13 @@ def compare() -> Published:
 def as_table(published: Published) -> str:
     lines = []
     for result in published.scenarios:
+        names = [s.strategy.replace("_", " ").capitalize() for s in result.strategies]
         title = result.scenario.replace("_", " ").capitalize()
         lines += [
             f"### {title}: {result.incidents:,} incidents over {published.days} days",
             "",
-            "| Minutes to reach the patient | Nearest first | Priority aware | Batch optimal |",
-            "|---|---|---|---|",
+            f"| Minutes to reach the patient | {' | '.join(names)} |",
+            "|---" * (len(names) + 1) + "|",
         ]
         for name, label in {
             "average": "Average",
@@ -151,6 +155,7 @@ def as_table(published: Published) -> str:
             "longest": "Longest wait of the day",
             "p1_average": "P1 average",
             "p1_p90": "90% of P1 reached within",
+            "minor_average": "P3 and P4 average",
             "p1_advanced_in_time": "P1 with an advanced unit in 15 min",
         }.items():
             cells = []

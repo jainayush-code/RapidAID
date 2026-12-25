@@ -48,10 +48,12 @@ from app.events.outbox import OutboxEvent
 from app.fleet.domain import UnitStatus
 from app.fleet.models import Ambulance
 from app.incidents.domain import Severity, TripStatus
+from app.incidents.duplicates import suggest, unchecked
 from app.incidents.models import Incident
 
 log = logging.getLogger("app.dispatcher")
 BATCH = 500
+DUPLICATES_AT_ONCE = 50
 ROUNDS = 10  # then look after offers, beds and alerts before serving more
 RETIRE_AFTER = timedelta(minutes=5)
 RETRY_AFTER_ERROR = timedelta(seconds=5)
@@ -65,6 +67,7 @@ class Dispatcher:
     async def run_once(self) -> None:
         await self.expire_offers()
         await self.serve_queue()
+        await self.suggest_duplicates()
         await self.look_after_beds()
         await self.raise_alerts()
         await self.measure_queue()
@@ -121,10 +124,14 @@ class Dispatcher:
         tried: set[int] = set()
         for _ in range(ROUNDS):
             # Read again before each round, so a P1 that has just arrived goes next.
-            waiting = [i.id for i in await self.waiting() if i.id not in tried][:ROUND]
-            # With no free unit, stop. The next one to free up then goes to the front of the
-            # queue, and not to whichever case we happen to have reached.
-            if not waiting or not await self.any_unit_free():
+            queue = [i for i in await self.waiting() if i.id not in tried]
+            if queue and not await self.any_unit_free():
+                # Stop, so that the next unit to free up goes to the front of the queue, and
+                # not to whichever case we happen to have reached. Only a P1 may still get a
+                # unit now, by calling one back from a minor case.
+                queue = [i for i in queue if i.severity == Severity.P1]
+            waiting = [i.id for i in queue[:ROUND]]
+            if not waiting:
                 return
             tried.update(waiting)
             results = await self.booker.serve(waiting, surge=surge and len(waiting) > 1)
@@ -156,6 +163,19 @@ class Dispatcher:
                 await session.commit()
         except SQLAlchemyError:
             log.exception("could not postpone incident %s", incident_id)
+
+    async def suggest_duplicates(self) -> None:
+        """After serving the queue: a possible duplicate still gets its ambulance first."""
+        async with self.sessions() as session:
+            ids = await unchecked(session, DUPLICATES_AT_ONCE)
+        notes_kept = self.booker.settings.demo_password is None
+
+        async def check(incident_id: int) -> None:
+            async with self.sessions() as session:
+                await suggest(session, incident_id, notes_kept)
+                await session.commit()
+
+        await self.each(ids, check)
 
     async def look_after_beds(self) -> None:
         now = datetime.now(UTC)

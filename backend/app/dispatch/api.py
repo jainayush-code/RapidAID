@@ -44,6 +44,7 @@ class Trip(BaseModel):
     latitude: float
     longitude: float
     # Seconds, not a time, so a wrong clock on the driver's phone does not matter.
+    called_back: bool  # taken off another trip for this P1
     patient_aboard: bool  # collect the patient from another ambulance
     seconds_to_answer: float | None
     travel_seconds: float | None  # to the patient, as measured when the unit was chosen
@@ -118,6 +119,7 @@ async def current_trip(session: Db, driver_id: int) -> Trip | None:
         kind=incident.kind,
         latitude=incident.latitude,
         longitude=incident.longitude,
+        called_back=decision is not None and decision.strategy == "diversion",
         patient_aboard=incident.patient_aboard,
         seconds_to_answer=left,
         travel_seconds=travel[0] if travel else None,
