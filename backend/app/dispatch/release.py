@@ -8,6 +8,8 @@ from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.dispatch.models import ACTIVE, Assignment, AssignmentStatus, BedHold, HoldStatus
+from app.events.outbox import emit
+from app.events.schema import EventType
 from app.fleet.domain import UnitStatus
 from app.fleet.models import Ambulance
 from app.hospitals.models import BedInventory
@@ -51,12 +53,13 @@ async def held_bed(session: AsyncSession, incident_id: int) -> BedHold | None:
     )
 
 
-async def release_bed(session: AsyncSession, incident_id: int) -> None:
+async def release_bed(session: AsyncSession, incident: Incident) -> None:
     """The caller must already hold the incident lock."""
-    hold = await held_bed(session, incident_id)
+    hold = await held_bed(session, incident.id)
     if hold is None:
         return
     hold.status = HoldStatus.RELEASED
+    emit(session, incident, EventType.BED_RELEASED, hospital_id=hold.hospital_id)
     # Added in the database, not in Python, so a change made meanwhile is not lost.
     await session.execute(
         update(BedInventory)

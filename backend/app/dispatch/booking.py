@@ -5,21 +5,25 @@ one short transaction that locks the incident, then the unit, then the bed, and 
 everything again, because the world may have changed while we were choosing.
 """
 
+import time
 from collections.abc import Sequence
 from dataclasses import asdict
 from datetime import UTC, datetime, timedelta
 from enum import Enum, auto
 
-from sqlalchemy import select, update
+from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.core.config import Settings
 from app.core.live import Live
+from app.core.telemetry import booking_seconds, continue_trace, first_offer_seconds, tracer
 from app.dispatch import repository
 from app.dispatch.matching import Candidate, Strategy, WaitingIncident, explain, why_not
 from app.dispatch.models import Assignment, BedHold, DispatchDecision
 from app.dispatch.release import held_bed, lock_incident
 from app.dispatch.travel import TravelTimes
+from app.events.outbox import emit
+from app.events.schema import EventType
 from app.fleet.domain import Equipment, UnitStatus
 from app.fleet.models import Ambulance
 from app.hospitals.models import BedInventory
@@ -81,8 +85,23 @@ class Booker:
         if not units:
             return Outcome.NO_UNIT
 
+        # Started only now: a case that waits an hour must not leave thousands of empty traces.
+        with tracer.start_as_current_span(
+            "book a unit", continue_trace(incident.traceparent)
+        ) as span:
+            span.set_attribute("incident.id", incident.id)
+            started = time.perf_counter()
+            outcome = await self._choose_and_book(incident, units)
+            span.set_attribute("outcome", outcome.name.lower())
+            booking_seconds.record(time.perf_counter() - started, {"outcome": outcome.name.lower()})
+        return outcome
+
+    async def _choose_and_book(
+        self, incident: Incident, units: list[repository.NearbyUnit]
+    ) -> Outcome:
         place = (incident.latitude, incident.longitude)
-        times = await self.travel.to_one([(u.latitude, u.longitude) for u in units], place)
+        with tracer.start_as_current_span("ask for road times"):
+            times = await self.travel.to_one([(u.latitude, u.longitude) for u in units], place)
         candidates = [
             Candidate(unit.id, Equipment(unit.equipment), seconds, unit.leaves_area_empty)
             for unit, seconds in zip(units, times, strict=True)
@@ -92,11 +111,17 @@ class Booker:
             Severity(incident.severity),
             (datetime.now(UTC) - incident.created_at).total_seconds(),
         )
-        hospitals = await self.rank_hospitals(incident)
+        with tracer.start_as_current_span("rank hospitals"):
+            hospitals = await self.rank_hospitals(incident)
 
-        async with self.sessions() as session:
-            outcome, driver_id = await self._book(session, waiting, candidates, hospitals)
-            await session.commit()
+        with tracer.start_as_current_span("booking transaction"):
+            async with self.sessions() as session:
+                outcome, driver_id = await self._book(session, waiting, candidates, hospitals)
+                first = outcome == Outcome.OFFERED and await is_first_offer(session, incident.id)
+                await session.commit()
+        if first:
+            delay = (datetime.now(UTC) - incident.created_at).total_seconds()
+            first_offer_seconds.record(delay, {"severity": str(incident.severity)})
         await self.live.trip_changed(driver_id)
         return outcome
 
@@ -167,6 +192,7 @@ class Booker:
                 candidates=[asdict(c) | {"note": note(c)} for c in candidates],
             )
         )
+        emit(session, incident, EventType.OFFER_CREATED, unit=unit.registration)
         await session.flush()
         await hold_bed(session, incident, hospitals)  # with no free bed the unit still goes
         return Outcome.OFFERED, unit.driver_id
@@ -187,6 +213,13 @@ class Booker:
             held = await hold_bed(session, locked, hospitals)
             await session.commit()
             return held
+
+
+async def is_first_offer(session: AsyncSession, incident_id: int) -> bool:
+    made = await session.scalar(
+        select(func.count()).select_from(Assignment).where(Assignment.incident_id == incident_id)
+    )
+    return made == 1
 
 
 async def hold_bed(session: AsyncSession, incident: Incident, hospitals: Sequence[int]) -> bool:
@@ -215,6 +248,7 @@ async def hold_bed(session: AsyncSession, incident: Incident, hospitals: Sequenc
                     expires_at=datetime.now(UTC) + BED_HOLD,
                 )
             )
+            emit(session, incident, EventType.BED_HELD, hospital_id=hospital_id)
             await session.flush()
             return True
     return False

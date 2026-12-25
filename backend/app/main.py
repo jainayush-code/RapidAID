@@ -6,6 +6,7 @@ from redis.asyncio import Redis
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
 from app import admin
+from app.analytics import api as analytics
 from app.core import health
 from app.core.config import Settings, get_settings
 from app.core.errors import add_error_handlers
@@ -13,16 +14,19 @@ from app.core.limits import RateLimiter
 from app.core.live import Live
 from app.core.logging import configure_logging
 from app.core.middleware import RequestContextMiddleware
+from app.core.telemetry import configure_telemetry
 from app.dispatch import api as dispatch
 from app.fleet import api as fleet
 from app.hospitals import api as hospitals
 from app.identity import api as identity
 from app.incidents import api as incidents
+from app.notifications import api as notifications
 from app.tracking.picture import LivePicture
 
 
 def create_app(settings: Settings | None = None) -> FastAPI:
     config = settings or get_settings()
+    configure_telemetry("api", config)
 
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
@@ -44,7 +48,16 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     add_error_handlers(app)
     app.include_router(health.router)
     v1 = APIRouter(prefix="/api/v1")
-    for module in (identity, incidents, dispatch, fleet, hospitals, admin):
+    for module in (
+        identity,
+        incidents,
+        dispatch,
+        fleet,
+        hospitals,
+        notifications,
+        analytics,
+        admin,
+    ):
         v1.include_router(module.router)
     app.include_router(v1)
 

@@ -24,6 +24,7 @@ from app.core import health
 from app.core.config import Settings, get_settings
 from app.core.live import CHANNEL
 from app.core.logging import configure_logging
+from app.core.telemetry import configure_telemetry
 from app.dispatch.travel import TravelTimes
 from app.fleet.models import Ambulance
 from app.identity.domain import Role
@@ -203,6 +204,7 @@ class Gateway:
 
 def create_app(settings: Settings | None = None) -> FastAPI:
     config = settings or get_settings()
+    configure_telemetry("tracking", config)
 
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:

@@ -10,10 +10,10 @@ import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import text
 
+from app.core.leader import DISPATCHER, lead
 from app.dispatch.booking import Booker, Outcome
 from app.dispatch.matching import PriorityAware
 from app.dispatch.travel import Point, TravelTimes
-from app.dispatch.worker import lead
 from app.identity.domain import Role
 from tests.city import City
 from tests.conftest import SignedIn
@@ -278,9 +278,9 @@ def test_only_one_dispatcher_works_and_another_takes_over(city: City) -> None:
 
     async def go() -> tuple[int, int]:
         engine = city.client.app.state.engine  # type: ignore[attr-defined]
-        one = asyncio.create_task(lead(engine, first, 0.01))  # type: ignore[arg-type]
+        one = asyncio.create_task(lead(engine, DISPATCHER, first.run_once, 0.01))
         await asyncio.sleep(0.5)
-        two = asyncio.create_task(lead(engine, second, 0.01))  # type: ignore[arg-type]
+        two = asyncio.create_task(lead(engine, DISPATCHER, second.run_once, 0.01))
         await asyncio.sleep(0.5)
         while_waiting = second.runs
         one.cancel()

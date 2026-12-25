@@ -138,7 +138,7 @@ async def get_current_trip(user: Driver, session: Db) -> Trip | None:
 @router.post("/trips/{trip_id}/accept")
 async def accept(trip_id: int, user: Driver, session: Db) -> Trip | None:
     incident, assignment = await lock_trip(session, trip_id, user.id)
-    await trips.accept(incident, assignment)
+    await trips.accept(session, incident, assignment)
     await session.commit()
     return await current_trip(session, user.id)
 

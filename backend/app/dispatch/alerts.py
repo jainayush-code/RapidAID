@@ -7,6 +7,9 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import Settings
+from app.events.outbox import emit
+from app.events.schema import EventType
+from app.incidents.models import Incident
 
 
 class AlertKind(StrEnum):
@@ -42,13 +45,17 @@ async def update_alerts(session: AsyncSession, settings: Settings) -> None:
         AlertKind.SIGNAL_LOST: {"signal_seconds": settings.alert_signal_seconds},
     }
     for kind, condition in CONDITIONS.items():
-        await session.execute(
+        new = await session.execute(
             text(f"""
                 INSERT INTO alerts (incident_id, kind)
                 SELECT needed.*, '{kind.value}' FROM ({condition}) needed
-                ON CONFLICT (incident_id, kind) WHERE resolved_at IS NULL DO NOTHING"""),  # noqa: S608
+                ON CONFLICT (incident_id, kind) WHERE resolved_at IS NULL DO NOTHING
+                RETURNING incident_id"""),  # noqa: S608
             limits[kind],
         )
+        for (incident_id,) in new.all():
+            incident = await session.get_one(Incident, incident_id)
+            emit(session, incident, EventType.INCIDENT_ESCALATED, reason=kind.value)
     for kind, condition in (*CONDITIONS.items(), (AlertKind.BREAKDOWN, STILL_BROKEN_DOWN)):
         await session.execute(
             text(f"""
@@ -59,12 +66,13 @@ async def update_alerts(session: AsyncSession, settings: Settings) -> None:
         )
 
 
-async def report_breakdown(session: AsyncSession, incident_id: int) -> None:
+async def report_breakdown(session: AsyncSession, incident: Incident) -> None:
+    emit(session, incident, EventType.INCIDENT_ESCALATED, reason=AlertKind.BREAKDOWN.value)
     await session.execute(
         text("""
             INSERT INTO alerts (incident_id, kind) VALUES (:id, 'breakdown')
             ON CONFLICT (incident_id, kind) WHERE resolved_at IS NULL DO NOTHING"""),
-        {"id": incident_id},
+        {"id": incident.id},
     )
 
 

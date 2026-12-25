@@ -6,7 +6,9 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app.core.config import get_settings
-from app.core.logging import JsonFormatter, trace_id
+from app.core.logging import JsonFormatter
+from app.core.middleware import route_of
+from app.core.telemetry import continue_trace, tracer
 from app.main import create_app
 
 GIVEN = "0123456789abcdef0123456789abcdef"
@@ -73,10 +75,26 @@ def test_crash_hides_details_but_keeps_trace(client: TestClient) -> None:
 
 
 def test_log_line_is_json_with_trace_id() -> None:
-    token = trace_id.set(GIVEN)
-    try:
+    parent = continue_trace(f"00-{GIVEN}-0123456789abcdef-01")
+    with tracer.start_as_current_span("work", parent):
         record = logging.makeLogRecord({"msg": "saved %s", "args": (7,), "fields": {"unit": 3}})
         entry = json.loads(JsonFormatter().format(record))
-    finally:
-        trace_id.reset(token)
     assert (entry["message"], entry["trace_id"], entry["unit"]) == ("saved 7", GIVEN, 3)
+
+
+def test_a_trace_started_in_the_browser_continues(client: TestClient) -> None:
+    sent = {"traceparent": f"00-{GIVEN}-0123456789abcdef-01"}
+    assert client.get("/nothing-here", headers=sent).headers["X-Trace-Id"] == GIVEN
+
+
+def test_metrics_use_the_route_and_not_each_address() -> None:
+    scope = {"path": "/api/v1/incidents/42/note", "route": 1, "path_params": {"incident_id": 42}}
+    assert route_of(scope) == "/api/v1/incidents/{incident_id}/note"
+    assert route_of({"path": "/invented/by/a/stranger"}) == "unknown"
+
+
+def test_a_database_outage_is_reported_as_one(client: TestClient) -> None:
+    person = {"email": "a@example.com", "password": "anything"}
+    response = client.post("/api/v1/auth/login", json=person)
+    assert response.status_code == 503
+    assert response.json()["error"]["code"] == "unavailable"

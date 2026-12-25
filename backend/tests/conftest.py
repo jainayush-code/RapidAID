@@ -1,5 +1,6 @@
 import os
 import secrets
+import socket
 from collections.abc import Callable, Iterator
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -21,6 +22,8 @@ from sqlalchemy import insert, text
 from sqlalchemy.ext.asyncio import AsyncEngine
 from testcontainers.community.postgres import PostgresContainer
 from testcontainers.community.redis import RedisContainer
+from testcontainers.core.container import DockerContainer
+from testcontainers.core.waiting_utils import wait_for_logs
 
 from app.core.config import Settings, get_settings
 from app.identity.domain import Role
@@ -54,6 +57,30 @@ def redis_url() -> Iterator[str]:
         yield f"redis://{container.get_container_host_ip()}:{container.get_exposed_port(6379)}"
 
 
+@pytest.fixture(scope="session")
+def kafka() -> Iterator[str]:
+    with socket.socket() as probe:  # Kafka must know its outside address before it starts
+        probe.bind(("127.0.0.1", 0))
+        port = probe.getsockname()[1]
+    container = DockerContainer("apache/kafka-native:4.1.0").with_bind_ports(9092, port)
+    for name, value in {
+        "NODE_ID": "1",
+        "PROCESS_ROLES": "broker,controller",
+        "LISTENERS": "PLAINTEXT://:9092,CONTROLLER://:9093",
+        "ADVERTISED_LISTENERS": f"PLAINTEXT://127.0.0.1:{port}",
+        "LISTENER_SECURITY_PROTOCOL_MAP": "PLAINTEXT:PLAINTEXT,CONTROLLER:PLAINTEXT",
+        "CONTROLLER_LISTENER_NAMES": "CONTROLLER",
+        "CONTROLLER_QUORUM_VOTERS": "1@localhost:9093",
+        "OFFSETS_TOPIC_REPLICATION_FACTOR": "1",
+        "GROUP_INITIAL_REBALANCE_DELAY_MS": "0",
+        "AUTO_CREATE_TOPICS_ENABLE": "false",
+    }.items():
+        container.with_env(f"KAFKA_{name}", value)
+    with container:
+        wait_for_logs(container, "Kafka Server started", timeout=60)
+        yield f"127.0.0.1:{port}"
+
+
 @pytest.fixture
 def settings(database_url: str, redis_url: str) -> Settings:
     changes = {"database_url": database_url, "redis_url": redis_url}
@@ -65,7 +92,10 @@ async def clean(engine: AsyncEngine) -> None:
         # Switches triggers off for this transaction only, so append-only tables empty too.
         await connection.execute(text("SET LOCAL session_replication_role = replica"))
         await connection.execute(
-            text("TRUNCATE users, hospitals, ambulances, incidents, audit_log CASCADE")
+            text(
+                "TRUNCATE users, hospitals, ambulances, incidents, audit_log, outbox_events,"
+                " trip_events, analytics_offsets CASCADE"
+            )
         )
 
 

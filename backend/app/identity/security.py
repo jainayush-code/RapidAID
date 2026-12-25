@@ -3,6 +3,7 @@
 import asyncio
 import hashlib
 from collections.abc import Callable, Coroutine
+from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta
 from typing import Annotated, Any
 
@@ -20,19 +21,23 @@ from app.identity.models import User
 
 ACCESS_LIFETIME = timedelta(minutes=15)
 hasher = PasswordHasher()
+# Each check uses 64 MB on purpose. A small pool makes a burst of sign-ins wait its turn,
+# instead of using up the memory that an SOS needs.
+hashing = ThreadPoolExecutor(max_workers=4, thread_name_prefix="password")
 # Checked when the email is unknown, so the reply takes as long as a wrong password.
 UNKNOWN_USER_HASH = hasher.hash("no account has this password")
 bearer = HTTPBearer(auto_error=False)
 
 
 async def hash_password(password: str) -> str:
-    # Hashing is slow on purpose; a thread keeps other requests moving.
-    return await asyncio.to_thread(hasher.hash, password)
+    return await asyncio.get_running_loop().run_in_executor(hashing, hasher.hash, password)
 
 
 async def password_matches(password_hash: str, password: str) -> bool:
     try:
-        return await asyncio.to_thread(hasher.verify, password_hash, password)
+        return await asyncio.get_running_loop().run_in_executor(
+            hashing, hasher.verify, password_hash, password
+        )
     except VerificationError:
         return False
 

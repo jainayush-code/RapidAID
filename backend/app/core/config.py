@@ -23,6 +23,8 @@ class Settings(BaseSettings):
     jwt_secret: SecretStr = Field(min_length=32)
     data_key: SecretStr = Field(min_length=32)  # losing it makes medical notes unreadable
     osrm_url: HttpUrl | None = None  # without it, travel times are estimated
+    kafka_servers: str = "localhost:9092"
+    otel_url: HttpUrl | None = None  # an OpenTelemetry collector, if there is one
     offer_seconds: int = Field(default=30, ge=1, le=300)
     position_max_age_seconds: int = Field(default=30, ge=5, le=600)
     alert_p1_seconds: int = Field(default=60, ge=1)
@@ -31,7 +33,7 @@ class Settings(BaseSettings):
     dispatch_interval_seconds: float = Field(default=0.5, gt=0, le=10)
     health_timeout_seconds: float = Field(default=2.0, gt=0, le=10)
 
-    @field_validator("osrm_url", mode="before")
+    @field_validator("osrm_url", "otel_url", mode="before")
     @classmethod
     def blank_means_unset(cls, value: object) -> object:
         return value or None

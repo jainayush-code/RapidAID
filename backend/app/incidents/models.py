@@ -27,5 +27,6 @@ class Incident(Base):
         DateTime(timezone=True), server_default=func.now()
     )
     patient_aboard: Mapped[bool] = mapped_column(default=False, server_default=false())
+    traceparent: Mapped[str | None] = mapped_column(Text)
     latitude: Mapped[float]
     longitude: Mapped[float]

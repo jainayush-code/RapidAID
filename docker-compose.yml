@@ -25,11 +25,34 @@ services:
       interval: 3s
       retries: 20
 
+  kafka:
+    image: apache/kafka-native:4.1.0
+    environment:
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_LISTENERS: PLAINTEXT://:9092,CONTROLLER://:9093
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka:9092
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: PLAINTEXT:PLAINTEXT,CONTROLLER:PLAINTEXT
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@localhost:9093
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
+      KAFKA_AUTO_CREATE_TOPICS_ENABLE: "false"  # a mistyped topic name should fail
+      KAFKA_LOG_DIRS: /tmp/kafka
+    # Kafka runs as an ordinary user here, and /tmp is the folder it may write to.
+    volumes: ["kafka-data:/tmp"]
+    healthcheck:
+      test: ["CMD", "nc", "-z", "localhost", "9092"]
+      interval: 3s
+      retries: 30
+
   api:
     build: { context: backend, target: dev }
     environment: &backend-env
       ENVIRONMENT: development
       LOG_LEVEL: ${LOG_LEVEL:-INFO}
+      KAFKA_SERVERS: kafka:9092
+      OTEL_URL: ${OTEL_URL:-}
       OSRM_URL: ${OSRM_URL:-}
       DATABASE_URL: postgresql+asyncpg://rapidaid:local-only@db:5432/rapidaid
       REDIS_URL: redis://redis:6379
@@ -55,11 +78,31 @@ services:
   dispatcher:
     build: { context: backend, target: dev }
     environment: *backend-env
-    command: watchfiles "python -m app.dispatch.worker" app
+    # Background programs do not reload by themselves, to save memory. After changing code:
+    # docker compose restart dispatcher relay notifications analytics
+    command: python -m app.dispatch.worker
     volumes: ["./backend/app:/srv/app:ro"]
     depends_on:
       api: { condition: service_healthy }  # the API creates the tables first
     restart: unless-stopped
+
+  relay: &event-program
+    build: { context: backend, target: dev }
+    environment: *backend-env
+    command: python -m app.events.relay
+    volumes: ["./backend/app:/srv/app:ro"]
+    depends_on:
+      # Not Kafka: these programs wait for it by themselves, and so can lose it later.
+      api: { condition: service_healthy }
+    restart: unless-stopped
+
+  notifications:
+    <<: *event-program
+    command: python -m app.notifications.consumer
+
+  analytics:
+    <<: *event-program
+    command: python -m app.analytics.consumer
 
   tracking:
     build: { context: backend, target: dev }
@@ -95,3 +138,4 @@ services:
 
 volumes:
   db-data:
+  kafka-data:

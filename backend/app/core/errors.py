@@ -5,7 +5,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from starlette.exceptions import HTTPException
 
-from app.core.logging import trace_id
+from app.core.telemetry import current_trace_id
 from app.dispatch.trips import OfferClosed
 from app.incidents.domain import MoveNotAllowed
 
@@ -17,13 +17,14 @@ CODES = {
     405: "method_not_allowed",
     409: "conflict",
     429: "too_many_requests",
+    503: "unavailable",
 }
 
 
 def error_response(
     status: int, code: str, message: str, headers: dict[str, str] | None = None
 ) -> JSONResponse:
-    body = {"error": {"code": code, "message": message, "trace_id": trace_id.get()}}
+    body = {"error": {"code": code, "message": message, "trace_id": current_trace_id()}}
     return JSONResponse(body, status_code=status, headers=headers)
 
 

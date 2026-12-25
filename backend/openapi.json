@@ -1204,6 +1204,122 @@
         }
       }
     },
+    "/api/v1/notifications": {
+      "get": {
+        "tags": [
+          "notifications"
+        ],
+        "summary": "Inbox",
+        "operationId": "inbox_api_v1_notifications_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Inbox"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/notifications/read": {
+      "post": {
+        "tags": [
+          "notifications"
+        ],
+        "summary": "Mark Read",
+        "operationId": "mark_read_api_v1_notifications_read_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReadUpTo"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/analytics/response-times": {
+      "get": {
+        "tags": [
+          "analytics"
+        ],
+        "summary": "Response Times",
+        "description": "From the copy built from events, so heavy reports never slow a booking.",
+        "operationId": "response_times_api_v1_analytics_response_times_get",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "hours",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 2160,
+              "minimum": 1,
+              "default": 24,
+              "title": "Hours"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ResponseTimes"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/admin/users": {
       "get": {
         "tags": [
@@ -1825,6 +1941,27 @@
         ],
         "title": "HospitalOut"
       },
+      "Inbox": {
+        "properties": {
+          "unread": {
+            "type": "integer",
+            "title": "Unread"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/NotificationOut"
+            },
+            "type": "array",
+            "title": "Items"
+          }
+        },
+        "type": "object",
+        "required": [
+          "unread",
+          "items"
+        ],
+        "title": "Inbox"
+      },
       "IncidentOut": {
         "properties": {
           "id": {
@@ -2380,6 +2517,48 @@
         ],
         "title": "NoteOut"
       },
+      "NotificationOut": {
+        "properties": {
+          "id": {
+            "type": "integer",
+            "title": "Id"
+          },
+          "incident_id": {
+            "type": "integer",
+            "title": "Incident Id"
+          },
+          "message": {
+            "type": "string",
+            "title": "Message"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          },
+          "read_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Read At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "incident_id",
+          "message",
+          "created_at",
+          "read_at"
+        ],
+        "title": "NotificationOut"
+      },
       "Position": {
         "properties": {
           "latitude": {
@@ -2401,6 +2580,19 @@
           "longitude"
         ],
         "title": "Position"
+      },
+      "ReadUpTo": {
+        "properties": {
+          "id": {
+            "type": "integer",
+            "title": "Id"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id"
+        ],
+        "title": "ReadUpTo"
       },
       "Readiness": {
         "properties": {
@@ -2453,6 +2645,35 @@
         ],
         "title": "Reassign"
       },
+      "ResponseTimes": {
+        "properties": {
+          "hours": {
+            "type": "integer",
+            "title": "Hours"
+          },
+          "severities": {
+            "items": {
+              "$ref": "#/components/schemas/SeverityTimes"
+            },
+            "type": "array",
+            "title": "Severities"
+          },
+          "offers": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "type": "object",
+            "title": "Offers"
+          }
+        },
+        "type": "object",
+        "required": [
+          "hours",
+          "severities",
+          "offers"
+        ],
+        "title": "ResponseTimes"
+      },
       "Role": {
         "type": "string",
         "enum": [
@@ -2463,6 +2684,36 @@
           "admin"
         ],
         "title": "Role"
+      },
+      "SeverityTimes": {
+        "properties": {
+          "severity": {
+            "type": "integer",
+            "title": "Severity"
+          },
+          "incidents": {
+            "type": "integer",
+            "title": "Incidents"
+          },
+          "first_offer": {
+            "$ref": "#/components/schemas/Spread"
+          },
+          "accepted": {
+            "$ref": "#/components/schemas/Spread"
+          },
+          "arrived": {
+            "$ref": "#/components/schemas/Spread"
+          }
+        },
+        "type": "object",
+        "required": [
+          "severity",
+          "incidents",
+          "first_offer",
+          "accepted",
+          "arrived"
+        ],
+        "title": "SeverityTimes"
       },
       "Shift": {
         "properties": {
@@ -2581,6 +2832,39 @@
           "kind"
         ],
         "title": "Sos"
+      },
+      "Spread": {
+        "properties": {
+          "median": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Median"
+          },
+          "p90": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "P90"
+          }
+        },
+        "type": "object",
+        "required": [
+          "median",
+          "p90"
+        ],
+        "title": "Spread",
+        "description": "Seconds since the SOS. Null until there is something to measure."
       },
       "Step": {
         "type": "string",

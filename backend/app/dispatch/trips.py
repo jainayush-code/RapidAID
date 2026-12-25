@@ -5,9 +5,12 @@ from datetime import UTC, datetime
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.telemetry import offers
 from app.dispatch.alerts import report_breakdown
 from app.dispatch.models import ACTIVE, Assignment, AssignmentStatus, HoldStatus
 from app.dispatch.release import held_bed, lock_incident, release_unit
+from app.events.outbox import emit
+from app.events.schema import EventType
 from app.fleet.domain import UnitStatus
 from app.fleet.models import Ambulance
 from app.incidents.domain import TripEvent, TripStatus, next_status
@@ -41,13 +44,16 @@ def move(incident: Incident, event: TripEvent) -> None:
     incident.status = next_status(TripStatus(incident.status), event)
 
 
-async def accept(incident: Incident, assignment: Assignment) -> None:
+async def accept(session: AsyncSession, incident: Incident, assignment: Assignment) -> None:
     if assignment.status == AssignmentStatus.ACCEPTED:
         return  # a second tap, or a retry after a lost reply
     if assignment.offer_expires_at <= datetime.now(UTC):
         raise OfferClosed
     move(incident, TripEvent.ACCEPT)
     assignment.status = AssignmentStatus.ACCEPTED
+    unit = await session.get_one(Ambulance, assignment.ambulance_id)
+    emit(session, incident, EventType.ASSIGNMENT_ACCEPTED, unit=unit.registration)
+    offers.add(1, {"outcome": "accepted"})
 
 
 async def replace_unit(
@@ -78,22 +84,38 @@ async def break_down(
     await session.flush()
     # Offline until its driver goes online again, once it is repaired.
     await replace_unit(session, incident, TripEvent.BREAK_DOWN, UnitStatus.OFFLINE)
-    await report_breakdown(session, incident.id)
+    emit(
+        session,
+        incident,
+        EventType.TRIP_REASSIGNED,
+        unit=unit.registration,
+        reason="breakdown",
+    )
+    await report_breakdown(session, incident)
 
 
 async def reject(session: AsyncSession, incident: Incident) -> None:
     move(incident, TripEvent.REJECT)
     # The bed stays held: the next unit will take the same patient to the same place.
-    await release_unit(session, incident.id, AssignmentStatus.REJECTED, UnitStatus.AVAILABLE)
+    unit = await release_unit(session, incident.id, AssignmentStatus.REJECTED, UnitStatus.AVAILABLE)
+    emit(session, incident, EventType.OFFER_REJECTED, unit=unit.registration if unit else None)
+    offers.add(1, {"outcome": "rejected"})
 
 
 async def advance(session: AsyncSession, incident: Incident, event: TripEvent) -> None:
     move(incident, event)
+    hold = await held_bed(session, incident.id)
     if event == TripEvent.COMPLETE:
         await release_unit(session, incident.id, AssignmentStatus.COMPLETED, UnitStatus.AVAILABLE)
-        hold = await held_bed(session, incident.id)
         if hold:
             hold.status = HoldStatus.USED
+    emit(
+        session,
+        incident,
+        EventType.INCIDENT_COMPLETED if event == TripEvent.COMPLETE else EventType.TRIP_ADVANCED,
+        hospital_id=hold.hospital_id if hold else None,
+        trip_status=TripStatus(incident.status),
+    )
 
 
 async def expire(session: AsyncSession, assignment_id: int) -> Ambulance | None:
@@ -107,4 +129,7 @@ async def expire(session: AsyncSession, assignment_id: int) -> Ambulance | None:
         return None
     move(incident, TripEvent.EXPIRE)
     # Offline, so a driver who has walked away does not hold up the next patient.
-    return await release_unit(session, incident.id, AssignmentStatus.EXPIRED, UnitStatus.OFFLINE)
+    unit = await release_unit(session, incident.id, AssignmentStatus.EXPIRED, UnitStatus.OFFLINE)
+    emit(session, incident, EventType.OFFER_EXPIRED, unit=unit.registration if unit else None)
+    offers.add(1, {"outcome": "expired"})
+    return unit

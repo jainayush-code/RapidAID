@@ -14,8 +14,6 @@ from redis.asyncio import Redis
 from sqlalchemy import exists, func, select, text, update
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import (
-    AsyncConnection,
-    AsyncEngine,
     AsyncSession,
     async_sessionmaker,
     create_async_engine,
@@ -23,8 +21,16 @@ from sqlalchemy.ext.asyncio import (
 
 import app.models  # noqa: F401 - see that file
 from app.core.config import get_settings
+from app.core.leader import DISPATCHER, lead_forever
 from app.core.live import Live
 from app.core.logging import configure_logging
+from app.core.telemetry import (
+    configure_telemetry,
+    unsent_events,
+    unsent_seconds,
+    waiting,
+    waiting_seconds,
+)
 from app.dispatch import trips
 from app.dispatch.alerts import update_alerts
 from app.dispatch.booking import BED_HOLD, NEEDS_BED, Booker, Outcome
@@ -32,13 +38,13 @@ from app.dispatch.matching import PriorityAware, WaitingIncident, queue_order
 from app.dispatch.models import Assignment, AssignmentStatus, BedHold, HoldStatus
 from app.dispatch.release import lock_incident, release_bed
 from app.dispatch.travel import TravelTimes
+from app.events.outbox import OutboxEvent
 from app.fleet.domain import UnitStatus
 from app.fleet.models import Ambulance
 from app.incidents.domain import Severity, TripStatus
 from app.incidents.models import Incident
 
 log = logging.getLogger("app.dispatcher")
-LEADER_LOCK = 7_210_001
 BATCH = 500
 RETIRE_AFTER = timedelta(minutes=5)
 RETRY_AFTER_ERROR = timedelta(seconds=5)
@@ -54,6 +60,8 @@ class Dispatcher:
         await self.serve_queue()
         await self.look_after_beds()
         await self.raise_alerts()
+        await self.measure_queue()
+        await self.measure_outbox()
         await self.retire_silent_units()
 
     async def each(self, ids: list[int], work: Callable[[int], Awaitable[object]]) -> None:
@@ -172,11 +180,38 @@ class Dispatcher:
             async with self.sessions() as session:
                 incident = await lock_incident(session, incident_id)
                 if incident and incident.status not in NEEDS_BED:
-                    await release_bed(session, incident_id)
+                    await release_bed(session, incident)
                 await session.commit()
 
         await self.each(release, release_unused)
         await self.each(find, self.booker.find_bed)
+
+    async def measure_queue(self) -> None:
+        now = datetime.now(UTC)
+        async with self.sessions() as session:
+            rows = await session.execute(
+                select(Incident.severity, func.count(), func.min(Incident.waiting_since))
+                .where(Incident.status.in_((TripStatus.REQUESTED, TripStatus.OFFERED)))
+                .group_by(Incident.severity)
+            )
+            found = {severity: (count, oldest) for severity, count, oldest in rows}
+        for severity in Severity:  # zeros too, or a gauge would keep its last value
+            count, oldest = found.get(severity, (0, now))
+            labels = {"severity": str(int(severity))}
+            waiting.set(count, labels)
+            waiting_seconds.set((now - oldest).total_seconds(), labels)
+
+    async def measure_outbox(self) -> None:
+        """Not done by the relay: if it is stuck or dead, its own number would stop too."""
+        async with self.sessions() as session:
+            row = await session.execute(
+                select(func.count(), func.min(OutboxEvent.occurred_at)).where(
+                    OutboxEvent.sent_at.is_(None)
+                )
+            )
+            count, oldest = row.one()
+        unsent_events.set(count)
+        unsent_seconds.set((datetime.now(UTC) - oldest).total_seconds() if oldest else 0)
 
     async def raise_alerts(self) -> None:
         async with self.sessions() as session:
@@ -198,42 +233,16 @@ class Dispatcher:
             await session.commit()
 
 
-async def is_leader(connection: AsyncConnection) -> bool:
-    """The lock belongs to this connection: if the process dies, PostgreSQL frees it."""
-    return bool(await connection.scalar(select(func.pg_try_advisory_lock(LEADER_LOCK))))
-
-
-async def lead(engine: AsyncEngine, dispatcher: Dispatcher, interval: float) -> None:
-    """Wait to become the active copy, then work until the connection is lost."""
-    async with engine.connect() as raw:
-        connection = await raw.execution_options(isolation_level="AUTOCOMMIT")
-        while not await is_leader(connection):  # noqa: ASYNC110 - another process holds it
-            await asyncio.sleep(1)
-        log.info("this dispatcher is now active")
-        try:
-            while True:
-                await connection.execute(text("SELECT 1"))  # still connected, so still leading
-                await dispatcher.run_once()
-                await asyncio.sleep(interval)
-        finally:
-            # Do not return a connection that holds the lock to the pool.
-            await connection.invalidate()
-
-
 async def main() -> None:
     settings = get_settings()
+    configure_telemetry("dispatcher", settings)
     configure_logging(settings.log_level)
     engine = create_async_engine(str(settings.database_url), pool_pre_ping=True)
     sessions = async_sessionmaker[AsyncSession](engine, expire_on_commit=False)
     travel = TravelTimes(str(settings.osrm_url) if settings.osrm_url else None)
     live = Live(Redis.from_url(str(settings.redis_url)))
     dispatcher = Dispatcher(Booker(sessions, travel, PriorityAware(), settings, live))
-    while True:
-        try:
-            await lead(engine, dispatcher, settings.dispatch_interval_seconds)
-        except Exception:
-            log.exception("dispatcher stopped, starting again")
-            await asyncio.sleep(1)
+    await lead_forever(engine, DISPATCHER, dispatcher.run_once, settings.dispatch_interval_seconds)
 
 
 if __name__ == "__main__":

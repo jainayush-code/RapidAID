@@ -4,9 +4,12 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.audit.models import record
+from app.core.telemetry import current_traceparent
 from app.dispatch.models import AssignmentStatus
 from app.dispatch.release import lock_incident, release_bed, release_unit
 from app.dispatch.trips import replace_unit
+from app.events.outbox import emit
+from app.events.schema import EventType
 from app.fleet.domain import UnitStatus
 from app.identity.domain import Role
 from app.identity.models import User
@@ -53,6 +56,7 @@ async def save_sos(
             latitude=latitude,
             longitude=longitude,
             note=note,
+            traceparent=current_traceparent(),
         )
         .on_conflict_do_nothing(index_elements=["caller_id", "idempotency_key"])
         .returning(Incident.id)
@@ -60,6 +64,9 @@ async def save_sos(
     if created is not None and not await within_limit():
         await session.rollback()
         raise TooManyRequests
+    if created is not None:
+        saved = await session.get_one(Incident, created)
+        emit(session, saved, EventType.INCIDENT_REQUESTED)
     await session.commit()
     incident = await repository.by_key(session, caller_id, key)
     assert incident is not None  # noqa: S101 - just inserted, or it already existed
@@ -73,6 +80,13 @@ async def reassign(session: AsyncSession, incident_id: int, user: User, reason: 
     incident = await lock_incident(session, incident_id)
     assert incident is not None  # noqa: S101 - the route has already found it
     unit = await replace_unit(session, incident, TripEvent.REASSIGN, UnitStatus.AVAILABLE)
+    emit(
+        session,
+        incident,
+        EventType.TRIP_REASSIGNED,
+        unit=unit.registration if unit else None,
+        reason="dispatcher",
+    )
     record(session, user.id, "incident.reassigned", f"incident {incident_id}: {reason}")
     await session.commit()
     return unit.driver_id if unit else None
@@ -90,7 +104,8 @@ async def cancel(session: AsyncSession, incident_id: int, user: User) -> int | N
     unit = await release_unit(
         session, incident_id, AssignmentStatus.CANCELLED, UnitStatus.AVAILABLE
     )
-    await release_bed(session, incident_id)
+    emit(session, incident, EventType.INCIDENT_CANCELLED)
+    await release_bed(session, incident)
     record(session, user.id, "incident.cancelled", f"incident {incident_id}")
     await session.commit()
     return unit.driver_id if unit else None
