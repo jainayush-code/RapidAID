@@ -7,7 +7,8 @@ to which hospital, when emergencies outnumber both.
 
 ## Status
 
-Phase 0 of 5: project setup. Dispatch features start in phase 1.
+Phase 1 of 5, in progress. Accounts, SOS requests, bed counts and administration work through
+the API. Automatic matching and the screens are next.
 
 ## Run it
 
@@ -21,6 +22,11 @@ Then open http://localhost:5173. API docs are at http://localhost:8000/docs.
 
 If a port is already in use, set `WEB_PORT`, `API_PORT`, `DB_PORT` or `REDIS_PORT` in a
 `.env` file. Stop with `docker compose down`; add `--volumes` to erase the database too.
+
+The first start adds an invented city with 20 ambulances and 4 hospitals. Sign in as
+`caller`, `driver1` to `driver20`, `hospital`, `dispatcher` or `admin`, each followed by
+`@example.com`. The local password is `local-only-password`; set `SEED_PASSWORD` before the
+first start to change it.
 
 ## Check it
 

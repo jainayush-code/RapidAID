@@ -32,9 +32,16 @@ services:
       LOG_LEVEL: ${LOG_LEVEL:-INFO}
       DATABASE_URL: postgresql+asyncpg://rapidaid:local-only@db:5432/rapidaid
       REDIS_URL: redis://redis:6379
+      # Production refuses to start with secrets that begin with "local-only".
+      JWT_SECRET: local-only-signing-key-0123456789abcdef
+      DATA_KEY: local-only-note-encryption-key-0123456789
+      SEED_PASSWORD: ${SEED_PASSWORD:-local-only-password}
       WATCHFILES_FORCE_POLLING: "true"
+    command: >
+      sh -c "alembic upgrade head && python -m app.seed &&
+      exec uvicorn app.main:create_app --factory --host 0.0.0.0 --port 8000 --reload --reload-dir app"
     ports: ["127.0.0.1:${API_PORT:-8000}:8000"]
-    volumes: ["./backend/app:/srv/app:ro"]
+    volumes: ["./backend/app:/srv/app:ro", "./backend/migrations:/srv/migrations:ro"]
     depends_on:
       db: { condition: service_healthy }
       redis: { condition: service_started }  # the API must run without Redis
