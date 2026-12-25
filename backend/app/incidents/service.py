@@ -1,3 +1,5 @@
+from collections.abc import Awaitable, Callable
+
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -7,8 +9,12 @@ from app.dispatch.release import lock_incident, release_bed, release_unit
 from app.fleet.domain import UnitStatus
 from app.identity.models import User
 from app.incidents import repository
-from app.incidents.domain import Severity, TripEvent, TripStatus, next_status
+from app.incidents.domain import Kind, Severity, TripEvent, TripStatus, next_status
 from app.incidents.models import Incident
+
+
+class TooManyRequests(Exception):
+    pass
 
 
 class KeyReused(Exception):
@@ -20,19 +26,26 @@ async def save_sos(
     caller_id: int,
     key: str,
     request_digest: str,
+    kind: Kind,
     severity: Severity,
     bed_type: str,
     latitude: float,
     longitude: float,
     note: str | None,
+    within_limit: Callable[[], Awaitable[bool]],
 ) -> Incident:
-    """Save once per key, however many copies of the request arrive together."""
-    await session.execute(
+    """Save once per key, however many copies of the request arrive together.
+
+    Copies wait here for the first one to finish. Only the copy that creates the incident
+    counts towards the limit, so a retry is never refused.
+    """
+    created = await session.scalar(
         insert(Incident)
         .values(
             caller_id=caller_id,
             idempotency_key=key,
             request_digest=request_digest,
+            kind=kind,
             severity=severity,
             bed_type=bed_type,
             latitude=latitude,
@@ -40,7 +53,11 @@ async def save_sos(
             note=note,
         )
         .on_conflict_do_nothing(index_elements=["caller_id", "idempotency_key"])
+        .returning(Incident.id)
     )
+    if created is not None and not await within_limit():
+        await session.rollback()
+        raise TooManyRequests
     await session.commit()
     incident = await repository.by_key(session, caller_id, key)
     assert incident is not None  # noqa: S101 - just inserted, or it already existed

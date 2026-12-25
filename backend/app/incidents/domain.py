@@ -49,6 +49,11 @@ def bed_needed(severity: Severity, bleeding: Answer, kind: Kind) -> BedType:
     return BedType.GENERAL
 
 
+def specialty_needed(kind: Kind) -> str | None:
+    """Preferred, not required: a free bed elsewhere beats no bed."""
+    return {Kind.CHEST_PAIN: "cardiac", Kind.ACCIDENT: "trauma", Kind.INJURY: "trauma"}.get(kind)
+
+
 class TripStatus(StrEnum):
     REQUESTED = "requested"
     OFFERED = "offered"

@@ -13,7 +13,7 @@ from app.hospitals.models import BedInventory
 from app.identity.domain import Role
 from app.identity.models import User
 from app.identity.security import allow
-from app.incidents.domain import TripStatus
+from app.incidents.domain import Kind, TripStatus
 from app.incidents.models import Incident
 
 router = APIRouter(prefix="/hospitals/{hospital_id}", tags=["hospitals"])
@@ -37,6 +37,7 @@ class Beds(BaseModel):
 class IncomingPatient(BaseModel):
     incident_id: int
     severity: int
+    kind: Kind
     bed_type: BedType
     status: TripStatus
 
@@ -70,12 +71,14 @@ async def set_beds(
 @router.get("/incoming")
 async def incoming(hospital_id: int, _: Staff, session: Db) -> list[IncomingPatient]:
     rows = await session.execute(
-        select(Incident.id, Incident.severity, BedHold.bed_type, Incident.status)
+        select(Incident.id, Incident.severity, Incident.kind, BedHold.bed_type, Incident.status)
         .join(BedHold, BedHold.incident_id == Incident.id)
         .where(BedHold.hospital_id == hospital_id, BedHold.status == HoldStatus.HELD)
         .order_by(Incident.severity, Incident.id)
     )
     return [
-        IncomingPatient(incident_id=i, severity=s, bed_type=BedType(b), status=TripStatus(t))
-        for i, s, b, t in rows
+        IncomingPatient(
+            incident_id=i, severity=s, kind=Kind(k), bed_type=BedType(b), status=TripStatus(t)
+        )
+        for i, s, k, b, t in rows
     ]

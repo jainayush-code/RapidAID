@@ -13,18 +13,24 @@ from redis.asyncio import Redis
 
 log = logging.getLogger(__name__)
 REDIS_WAIT_SECONDS = 0.5
+REDIS_REST_SECONDS = 5.0  # after a failure, so an outage does not slow every request
 
 
 class RateLimiter:
     def __init__(self, redis: Redis) -> None:
         self.redis = redis
+        self.resting_until = 0.0
         self.local: dict[str, tuple[int, float]] = {}
 
     async def allow(self, key: str, maximum: int, seconds: int, *, fail_open: bool) -> bool:
-        try:
-            count = await asyncio.wait_for(self._count(key, seconds), REDIS_WAIT_SECONDS)
-        except Exception as error:
-            log.warning("rate limiter cannot use redis: %s", type(error).__name__)
+        count = None
+        if time.monotonic() >= self.resting_until:
+            try:
+                count = await asyncio.wait_for(self._count(key, seconds), REDIS_WAIT_SECONDS)
+            except Exception as error:
+                log.warning("rate limiter cannot use redis: %s", type(error).__name__)
+                self.resting_until = time.monotonic() + REDIS_REST_SECONDS
+        if count is None:
             if fail_open:
                 return True
             count = self._count_locally(key, seconds)

@@ -15,6 +15,7 @@ class Incident(Base):
     idempotency_key: Mapped[str] = mapped_column(Text)
     request_digest: Mapped[str] = mapped_column(Text)
     severity: Mapped[int] = mapped_column(SmallInteger)
+    kind: Mapped[str] = mapped_column(Text)
     bed_type: Mapped[str] = mapped_column(Text)
     note: Mapped[str | None] = mapped_column(EncryptedText)
     status: Mapped[str] = mapped_column(Text, default=TripStatus.REQUESTED)

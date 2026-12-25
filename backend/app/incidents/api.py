@@ -7,6 +7,7 @@ from pydantic import BaseModel, Field
 from app.audit.models import record
 from app.core.crypto import digest
 from app.core.db import Db
+from app.core.limits import RateLimiter
 from app.hospitals.domain import BedType
 from app.identity.domain import Role
 from app.identity.security import Caller, CurrentUser
@@ -32,6 +33,7 @@ class IncidentOut(BaseModel):
     id: int
     status: TripStatus
     severity: int
+    kind: Kind
     bed_type: BedType
     latitude: float
     longitude: float
@@ -76,12 +78,13 @@ async def send_sos(
     idempotency_key: Annotated[str, Header(min_length=16, max_length=100)],
 ) -> IncidentOut:
     """Saves the request and returns at once. A worker finds the ambulance."""
-    # A retry must always succeed, so only a new key counts towards the limit.
-    is_new = await repository.by_key(session, user.id, idempotency_key) is None
-    if is_new and user.role == Role.CALLER:
-        limiter = request.app.state.limiter
-        if not await limiter.allow(f"sos:{user.id}", SOS_PER_MINUTE, 60, fail_open=True):
-            raise HTTPException(429, "Too many requests", headers={"Retry-After": "60"})
+
+    async def within_limit() -> bool:
+        if user.role != Role.CALLER:
+            return True
+        limiter: RateLimiter = request.app.state.limiter
+        return await limiter.allow(f"sos:{user.id}", SOS_PER_MINUTE, 60, fail_open=True)
+
     severity = triage(body.awake, body.breathing, body.bleeding, body.kind)
     try:
         incident = await service.save_sos(
@@ -89,12 +92,16 @@ async def send_sos(
             caller_id=user.id,
             key=idempotency_key,
             request_digest=digest(body.model_dump_json()),
+            kind=body.kind,
             severity=severity,
             bed_type=bed_needed(severity, body.bleeding, body.kind),
             latitude=body.latitude,
             longitude=body.longitude,
             note=body.note,
+            within_limit=within_limit,
         )
+    except service.TooManyRequests:
+        raise HTTPException(429, "Too many requests", headers={"Retry-After": "60"}) from None
     except service.KeyReused:
         raise HTTPException(409, "This key was already used for a different request") from None
     return show(await find(session, user, incident.id))

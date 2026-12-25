@@ -89,6 +89,8 @@ def test_limit_stops_floods_but_never_a_retry(client: TestClient, signed_in: Sig
     codes = [send(client, caller, key if n == 0 else None).status_code for n in range(6)]
     assert codes == [202] * 5 + [429]
     assert send(client, caller, key).status_code == 202
+    # A refused request leaves nothing behind.
+    assert len(client.get(URL, headers=caller).json()["items"]) == 5
 
 
 def test_sos_works_without_redis(client: TestClient, signed_in: SignedIn) -> None:
