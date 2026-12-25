@@ -8,6 +8,7 @@ from app.dispatch.models import AssignmentStatus
 from app.dispatch.release import lock_incident, release_bed, release_unit
 from app.dispatch.trips import replace_unit
 from app.fleet.domain import UnitStatus
+from app.identity.domain import Role
 from app.identity.models import User
 from app.incidents import repository
 from app.incidents.domain import Kind, MoveNotAllowed, Severity, TripEvent, TripStatus, next_status
@@ -81,7 +82,9 @@ async def cancel(session: AsyncSession, incident_id: int, user: User) -> int | N
     """Returns the driver whose trip this was, if any."""
     incident = await lock_incident(session, incident_id)
     assert incident is not None  # noqa: S101 - the route has already found it
-    if incident.patient_aboard:  # waiting for a replacement after leaving for hospital
+    # A patient inside a stopped ambulance must not lose the replacement by a wrong tap.
+    # A dispatcher may still close the case, for example if someone else took them.
+    if incident.patient_aboard and user.role != Role.DISPATCHER:
         raise MoveNotAllowed(TripStatus.TO_HOSPITAL, TripEvent.CANCEL)
     incident.status = next_status(TripStatus(incident.status), TripEvent.CANCEL)
     unit = await release_unit(

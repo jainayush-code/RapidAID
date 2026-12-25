@@ -2,7 +2,9 @@
 
 import pytest
 
+from app.identity.domain import Role
 from tests.city import LATITUDE, City
+from tests.conftest import SignedIn
 
 INCIDENTS = "/api/v1/incidents"
 
@@ -30,6 +32,25 @@ def test_breakdown_on_the_way_sends_another_unit(city: City) -> None:
     city.check_rules(beds=1)
 
 
+def test_only_a_dispatcher_can_close_a_case_with_the_patient_aboard(
+    city: City, signed_in: SignedIn
+) -> None:
+    city.add_unit("A-1")
+    city.add_hospital("H", beds=1)
+    caller = signed_in(Role.CALLER)
+    city.staff, dispatcher = caller, city.staff
+    incident = city.sos()
+    city.dispatch()
+    city.on_the_way("A-1", "arrive", "depart")
+    assert city.break_down("A-1") == 204
+    url = f"{INCIDENTS}/{incident}/cancel"
+    assert city.client.post(url, headers=caller).status_code == 409
+    assert city.client.post(url, headers=dispatcher).status_code == 200
+    city.dispatch()
+    assert city.open_alerts() == []
+    city.check_rules(beds=1)
+
+
 def test_breakdown_with_the_patient_aboard(city: City) -> None:
     city.add_unit("first")
     city.add_hospital("H", beds=1)
@@ -43,8 +64,6 @@ def test_breakdown_with_the_patient_aboard(city: City) -> None:
     moved = city.show(incident)
     assert moved["latitude"] == pytest.approx(LATITUDE + 0.03)  # help goes to the stopped unit
     assert moved["patient_aboard"] is True
-    url = f"{INCIDENTS}/{incident}/cancel"
-    assert city.client.post(url, headers=city.staff).status_code == 409
     trip = city.trip("second")
     assert trip and trip["patient_aboard"] is True
 
