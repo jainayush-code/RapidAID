@@ -15,6 +15,10 @@ About 23 US dollars a month in Mumbai when this was written: two thirds of it fo
 server, the rest for its disk and address. Check the current price in the AWS calculator first. New
 AWS accounts may have free credits. `terraform destroy` ends all of it.
 
+A t3 server may use its processors fully only on saved-up credits. Building spends them, so the site
+can be slow for a while after the first start. Without visitors the system needs 18% of one
+processor, and the server earns credits below 40%.
+
 The programs use about 1.1 GB of the server's 2 GB. Building uses more, so the first start and each
 update are slow. If it struggles, add `-var instance_type=t3.medium` (about 40 dollars a month).
 
@@ -28,6 +32,9 @@ cd infra/live
 terraform init
 terraform apply -var alert_email=YOU@example.com
 ```
+
+Terraform writes down what it made in `terraform.tfstate`. Keep that file: without it, removing
+everything has to be done by hand.
 
 Read the plan before typing `yes`. After about 15 minutes the address it prints is live.
 The certificate, secrets, tables and demo city are made on the first start.

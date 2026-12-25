@@ -5,6 +5,9 @@ to which hospital, when emergencies outnumber both.
 
 **Simulated data only. In a real emergency, phone your local emergency number.**
 
+**[Try the live demo](https://43-204-76-214.sslip.io)**: press "See the control room". No account
+needed. It runs on one small server, so please be patient if several people visit at once.
+
 ![The control room during a major accident: a queue of cases, moving ambulances on a map, and the reasons for the chosen unit](docs/images/control-room.png)
 
 ## Results
