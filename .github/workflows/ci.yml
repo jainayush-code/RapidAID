@@ -54,6 +54,8 @@ jobs:
           npm ci
           npx playwright install --with-deps --only-shell chromium
           npm test
+      - name: Break every part on purpose
+        run: python3 drills/run.py
       - if: failure()
         uses: actions/upload-artifact@v4
         with: { name: browser-traces, path: e2e/test-results }

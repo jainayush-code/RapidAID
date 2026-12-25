@@ -165,9 +165,7 @@ def test_relay_sends_in_order_and_keeps_events_while_kafka_is_down(city: City, s
     assert saved(sql) == []
 
 
-def test_backlog_is_measured_without_the_relay(
-    city: City, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_backlog_is_measured_without_the_relay(city: City, monkeypatch: pytest.MonkeyPatch) -> None:
     """A stuck relay cannot report itself, so the dispatcher does."""
     seen: dict[str, float] = {}
     for name in ("unsent_events", "unsent_seconds"):

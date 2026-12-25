@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import { type Browser, expect, type Page, test } from "@playwright/test";
 
 const PASSWORD = process.env.SEED_PASSWORD ?? "local-only-password";
+const DRIVERS = ["driver3", "driver6", "driver9", "driver12", "driver15", "driver18"];
 const PHONE = { width: 390, height: 844 };
 const DESK = { width: 1440, height: 900 };
 
@@ -56,9 +57,7 @@ async function sendSos(page: Page, note = "") {
 }
 
 async function goOnline(page: Page) {
-  // An earlier run that stopped halfway may have left this driver online.
-  const button = page.getByRole("button", { name: /^Go (online|offline)$/ });
-  if ((await button.textContent()) === "Go online") await button.click();
+  await page.getByRole("button", { name: "Go online" }).click();
   await expect(page.getByRole("heading", { name: "You are online" })).toBeVisible();
 }
 
@@ -66,6 +65,32 @@ async function goOffline(page: Page) {
   await page.getByRole("button", { name: "Go offline" }).click();
   await expect(page.getByRole("heading", { name: "You are offline" })).toBeVisible();
 }
+
+// Signing in before every test would run into the limit on password guessing.
+const signedIn = new Map<string, { Authorization: string }>();
+
+/** A test that stopped halfway must not change what the next one sees. */
+test.beforeEach(async ({ request }) => {
+  const as = async (name: string) => {
+    const known = signedIn.get(name);
+    if (known) return known;
+    const data = { email: `${name}@example.com`, password: PASSWORD };
+    const reply = await request.post("/api/v1/auth/login", { data });
+    const headers = { Authorization: `Bearer ${(await reply.json()).access_token}` };
+    signedIn.set(name, headers);
+    return headers;
+  };
+  const headers = await as("dispatcher");
+  const open = await (await request.get("/api/v1/incidents?limit=100", { headers })).json();
+  for (const { id, status } of open.items) {
+    if (["completed", "cancelled"].includes(status)) continue;
+    await request.post(`/api/v1/incidents/${id}/cancel`, { headers });
+  }
+  for (const name of DRIVERS) {
+    const data = { online: false, latitude: 26.91, longitude: 75.79 };
+    await request.patch("/api/v1/ambulances/mine", { headers: await as(name), data });
+  }
+});
 
 test("a full trip, seen by everyone involved", async ({ browser }) => {
   const hospital = await signIn(browser, "hospital", { width: 1024, height: 768 });
@@ -80,11 +105,11 @@ test("a full trip, seen by everyone involved", async ({ browser }) => {
   const caller = await newCaller(browser);
   const note = `note ${randomUUID()}`;
   await sendSos(caller, note);
-  await expect(caller.getByText("Finding an ambulance")).toBeVisible();
+  await expect(caller.getByRole("heading", { name: "Finding an ambulance" })).toBeVisible();
   await expect(caller.getByRole("definition").getByText("A-03")).toBeVisible();
 
   await driver.getByRole("button", { name: "Accept" }).click();
-  await expect(caller.getByText("An ambulance is on the way")).toBeVisible();
+  await expect(caller.getByRole("heading", { name: "An ambulance is on the way" })).toBeVisible();
   await driver.getByRole("button", { name: "Read medical note" }).click();
   await expect(driver.getByText(note)).toBeVisible();
 
@@ -98,13 +123,21 @@ test("a full trip, seen by everyone involved", async ({ browser }) => {
   // A reload must not lose the trip, for the driver or the caller.
   await Promise.all([driver.reload(), caller.reload()]);
   await driver.getByRole("button", { name: "I have arrived" }).click();
-  await expect(caller.getByText("The ambulance has arrived")).toBeVisible();
+  await expect(caller.getByRole("heading", { name: "The ambulance has arrived" })).toBeVisible();
   await driver.getByRole("button", { name: "Leave for hospital" }).click();
-  await expect(caller.getByText("On the way to hospital")).toBeVisible();
+  await expect(caller.getByRole("heading", { name: "On the way to hospital" })).toBeVisible();
   await expect(caller.getByRole("button", { name: "Cancel request" })).toBeHidden();
   await driver.getByRole("button", { name: "Patient handed over" }).click();
-  await expect(caller.getByText("Arrived at hospital")).toBeVisible();
+  await expect(caller.getByRole("heading", { name: "Arrived at hospital" })).toBeVisible();
   await expect(driver.getByRole("heading", { name: "You are online" })).toBeVisible();
+
+  // Notifications and reports arrive through Kafka, a moment later.
+  await expect(caller.getByText("Arrived at hospital. (new)")).toBeVisible();
+  await expect(hospital.getByText("The ICU patient has been handed over.").first()).toBeVisible();
+  await caller.getByRole("button", { name: "Mark all as read" }).click();
+  await expect(caller.getByRole("heading", { name: "Updates", exact: true })).toBeVisible();
+  await dispatcher.reload();
+  await expect(dispatcher.getByRole("columnheader", { name: "First offer" })).toBeVisible();
 
   await caller.getByRole("button", { name: "Close" }).click();
   await expect(caller.getByRole("heading", { name: "Get help" })).toBeVisible();
@@ -124,7 +157,7 @@ test("reject passes the call on, and cancel stops it", async ({ browser }) => {
 
   await caller.getByRole("button", { name: "Cancel request" }).click();
   await caller.getByRole("button", { name: "Yes, cancel" }).click();
-  await expect(caller.getByText("Request cancelled")).toBeVisible();
+  await expect(caller.getByRole("heading", { name: "Request cancelled" })).toBeVisible();
   await expect(second.getByRole("heading", { name: "You are online" })).toBeVisible();
   await goOffline(first);
   await goOffline(second);
@@ -158,7 +191,7 @@ test("a breakdown mid-trip brings a replacement", async ({ browser }) => {
   for (const name of ["I have arrived", "Leave for hospital", "Patient handed over"]) {
     await second.getByRole("button", { name }).click();
   }
-  await expect(caller.getByText("Arrived at hospital")).toBeVisible();
+  await expect(caller.getByRole("heading", { name: "Arrived at hospital" })).toBeVisible();
   await goOffline(second);
 });
 
@@ -173,7 +206,7 @@ test("every screen recovers when live tracking restarts", async ({ browser }) =>
   await expect(dispatcher.getByText(/Connection lost/)).toBeVisible();
   await sendSos(caller); // an SOS must not need the live map
   await driver.getByRole("button", { name: "Accept" }).click();
-  await expect(caller.getByText("An ambulance is on the way")).toBeVisible();
+  await expect(caller.getByRole("heading", { name: "An ambulance is on the way" })).toBeVisible();
   await expect(caller.getByText(/Live updates paused/)).toBeVisible();
 
   compose("start", "tracking");
@@ -188,10 +221,10 @@ test("every screen recovers when live tracking restarts", async ({ browser }) =>
   await dispatcher.getByLabel(/Why replace/).fill("Road is closed");
   await dispatcher.getByRole("button", { name: "Replace", exact: true }).click();
   await expect(driver.getByText(/That call is no longer yours/)).toBeVisible();
-  await expect(caller.getByText("Sending another ambulance")).toBeVisible();
+  await expect(caller.getByRole("heading", { name: "Sending another ambulance" })).toBeVisible();
   await caller.getByRole("button", { name: "Cancel request" }).click();
   await caller.getByRole("button", { name: "Yes, cancel" }).click();
-  await expect(caller.getByText("Request cancelled")).toBeVisible();
+  await expect(caller.getByRole("heading", { name: "Request cancelled" })).toBeVisible();
   await goOffline(driver);
 });
 

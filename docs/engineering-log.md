@@ -49,3 +49,21 @@ Write what you saw, the cause, the fix, and the test that now prevents it.
   applied to dispatchers, who may know that someone else took the patient.
 - **Fix:** a dispatcher can close it. A caller still cannot.
 - **Test:** `test_only_a_dispatcher_can_close_a_case_with_the_patient_aboard`.
+
+## 25 December 2026: the alert that could not fire
+
+- **Saw:** with Kafka stopped for two minutes, the "events are not reaching Kafka" alert stayed
+  silent and the dashboard showed a backlog of zero.
+- **Cause:** the relay measured its own backlog. While it waited for Kafka it could not measure,
+  so the last number, zero, stayed on the screen. A dead relay would have looked healthy too.
+- **Fix:** the dispatcher measures the backlog. If the dispatcher stops, its own numbers go
+  missing, and missing numbers now raise an alert.
+- **Test:** `test_backlog_is_measured_without_the_relay`. Checked by hand as well: the alert fired
+  83 seconds after Kafka stopped and cleared 16 seconds after it returned.
+- **Lesson:** never let a program be the only witness of its own health.
+
+## 25 December 2026: sign-in could use up the memory
+
+- **Saw:** the first dashboard showed sign-in taking up to 8 seconds while the computer was busy.
+- **Cause:** each password check uses 64 MB on purpose, and nothing limited how many ran at once.
+- **Fix:** at most 4 at a time. The rest wait, and other requests are not affected.
