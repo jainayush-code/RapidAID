@@ -18,6 +18,7 @@ import threading
 import time
 from collections import Counter
 from pathlib import Path
+from typing import NoReturn
 
 HERE = Path(__file__).parent
 PEOPLE = HERE / ".people.json"
@@ -83,8 +84,14 @@ def run(*command: str, **options: object) -> str:
         **options,  # type: ignore[call-overload]
     )
     if done.returncode:
-        raise SystemExit(f"{' '.join(command[:3])} failed:\n{done.stderr[-2000:]}")
+        stop_with(f"{' '.join(command[:3])} failed:\n{done.stderr[-2000:]}")
     return str(done.stdout)
+
+
+def stop_with(message: str) -> NoReturn:
+    if os.environ.get("GITHUB_ACTIONS"):  # shown on the page of the run, for everyone
+        print("::error::" + message.replace("%", "%25").replace("\n", "%0A"))
+    raise SystemExit(message)
 
 
 def sql(query: str) -> list[list[str]]:
@@ -178,7 +185,7 @@ def measure(sos: int, seconds: int) -> dict[str, object]:
     stop.set()
     watcher.join()
     if not SUMMARY.exists():
-        raise SystemExit(k6.stderr[-3000:])
+        stop_with(k6.stderr[-3000:])
     done = time.monotonic() + 30
     while time.monotonic() < done and sql(
         "SELECT 1 FROM incidents WHERE status = 'requested' LIMIT 1"
