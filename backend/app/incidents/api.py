@@ -10,7 +10,7 @@ from app.core.db import Db
 from app.core.limits import RateLimiter
 from app.hospitals.domain import BedType
 from app.identity.domain import Role
-from app.identity.security import Caller, CurrentUser
+from app.identity.security import Caller, CurrentUser, Dispatcher
 from app.incidents import repository, service
 from app.incidents.domain import Answer, Kind, TripStatus, bed_needed, triage
 from app.incidents.models import Incident
@@ -40,11 +40,17 @@ class IncidentOut(BaseModel):
     created_at: datetime
     unit: str | None
     hospital: str | None
+    patient_aboard: bool
+    replacing: bool
 
 
 class IncidentPage(BaseModel):
     items: list[IncidentOut]
     next_cursor: int | None
+
+
+class Reassign(BaseModel):
+    reason: str = Field(min_length=3, max_length=200)
 
 
 class NoteOut(BaseModel):
@@ -54,9 +60,9 @@ class NoteOut(BaseModel):
 def show(trip: repository.TripView) -> IncidentOut:
     fields = {
         name: getattr(trip.incident, name)
-        for name in IncidentOut.model_fields.keys() - {"unit", "hospital"}
+        for name in IncidentOut.model_fields.keys() - {"unit", "hospital", "replacing"}
     }
-    return IncidentOut(**fields, unit=trip.unit, hospital=trip.hospital)
+    return IncidentOut(**fields, unit=trip.unit, hospital=trip.hospital, replacing=trip.replacing)
 
 
 async def find(session: Db, user: CurrentUser, incident_id: int) -> repository.TripView:
@@ -126,9 +132,21 @@ async def get_incident(incident_id: int, user: Caller, session: Db) -> IncidentO
 
 
 @router.post("/{incident_id}/cancel")
-async def cancel(incident_id: int, user: Caller, session: Db) -> IncidentOut:
+async def cancel(incident_id: int, request: Request, user: Caller, session: Db) -> IncidentOut:
     await find(session, user, incident_id)
-    await service.cancel(session, incident_id, user)
+    driver_id = await service.cancel(session, incident_id, user)
+    await request.app.state.live.trip_changed(driver_id)
+    return show(await find(session, user, incident_id))
+
+
+@router.post("/{incident_id}/reassign")
+async def reassign(
+    incident_id: int, body: Reassign, request: Request, user: Dispatcher, session: Db
+) -> IncidentOut:
+    """Take the current unit off this trip. The dispatcher program picks another at once."""
+    await find(session, user, incident_id)
+    driver_id = await service.reassign(session, incident_id, user, body.reason)
+    await request.app.state.live.trip_changed(driver_id)
     return show(await find(session, user, incident_id))
 
 

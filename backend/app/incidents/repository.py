@@ -1,8 +1,9 @@
 from collections.abc import Sequence
 from dataclasses import dataclass
 
-from sqlalchemy import ColumnElement, and_, select, true
+from sqlalchemy import ColumnElement, and_, exists, select, true
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import aliased
 
 from app.dispatch.models import ACTIVE, Assignment, AssignmentStatus, BedHold, HoldStatus
 from app.fleet.models import Ambulance
@@ -17,12 +18,21 @@ class TripView:
     incident: Incident
     unit: str | None
     hospital: str | None
+    replacing: bool  # an earlier unit dropped out
 
 
 async def trips(session: AsyncSession, *where: ColumnElement[bool], limit: int) -> list[TripView]:
     """One query for the whole list, however many incidents it has."""
+    failed = aliased(Assignment)
     rows = await session.execute(
-        select(Incident, Ambulance.registration, Hospital.name)
+        select(
+            Incident,
+            Ambulance.registration,
+            Hospital.name,
+            exists().where(
+                failed.incident_id == Incident.id, failed.status == AssignmentStatus.FAILED
+            ),
+        )
         .outerjoin(
             Assignment,
             and_(

@@ -11,6 +11,7 @@ from argon2 import PasswordHasher
 from argon2.exceptions import VerificationError
 from fastapi import Depends, HTTPException, Request
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import Settings
 from app.core.db import Db
@@ -45,6 +46,30 @@ def create_access_token(user_id: int, settings: Settings) -> str:
     return jwt.encode(claims, settings.jwt_secret.get_secret_value(), algorithm="HS256")
 
 
+class InvalidToken(Exception):
+    pass
+
+
+async def user_from_token(
+    session: AsyncSession, token: str, settings: Settings
+) -> tuple[User, datetime]:
+    """The user and when the token ends. Shared by HTTP requests and live connections."""
+    try:
+        claims = jwt.decode(
+            token,
+            settings.jwt_secret.get_secret_value(),
+            algorithms=["HS256"],
+            options={"require": ["sub", "exp"]},
+        )
+    except jwt.InvalidTokenError:
+        raise InvalidToken from None
+    # Read from the database every time, so a role change applies at once.
+    user = await session.get(User, int(claims["sub"]))
+    if user is None:
+        raise InvalidToken
+    return user, datetime.fromtimestamp(claims["exp"], UTC)
+
+
 async def current_user(
     request: Request,
     session: Db,
@@ -53,20 +78,12 @@ async def current_user(
     refused = HTTPException(401, "Sign in first", headers={"WWW-Authenticate": "Bearer"})
     if credentials is None:
         raise refused
-    secret = request.app.state.settings.jwt_secret.get_secret_value()
     try:
-        claims = jwt.decode(
-            credentials.credentials,
-            secret,
-            algorithms=["HS256"],
-            options={"require": ["sub", "exp"]},
+        user, _ = await user_from_token(
+            session, credentials.credentials, request.app.state.settings
         )
-    except jwt.InvalidTokenError:
+    except InvalidToken:
         raise refused from None
-    # Read from the database every time, so a role change applies at once.
-    user = await session.get(User, int(claims["sub"]))
-    if user is None:
-        raise refused
     return user
 
 

@@ -51,7 +51,9 @@ UNITS = text("""
       AND NOT EXISTS (
           SELECT FROM assignments refused
           WHERE refused.incident_id = :incident_id AND refused.ambulance_id = unit.id
-            AND refused.status = 'rejected'
+            AND (refused.status = 'failed'
+                 OR (refused.status = 'rejected'
+                     AND NOT (:ask_again AND refused.created_at < now() - interval '1 minute')))
       )
     ORDER BY unit.location <-> here.point
     LIMIT :how_many
@@ -69,14 +71,16 @@ HOSPITALS = text("""
 
 
 async def nearby_units(
-    session: AsyncSession, incident: Incident, seen_since: datetime
+    session: AsyncSession, incident: Incident, seen_since: datetime, ask_again: bool = False
 ) -> list[NearbyUnit]:
+    """`ask_again` includes drivers who said no at least a minute ago."""
     values = {
         "incident_id": incident.id,
         "latitude": incident.latitude,
         "longitude": incident.longitude,
         "seen_since": seen_since,
         "area": AREA_METRES,
+        "ask_again": ask_again,
     }
     searches = [(False, NEAREST_UNITS)]
     if incident.severity == Severity.P1:

@@ -478,6 +478,64 @@
         }
       }
     },
+    "/api/v1/incidents/{incident_id}/reassign": {
+      "post": {
+        "tags": [
+          "incidents"
+        ],
+        "summary": "Reassign",
+        "description": "Take the current unit off this trip. The dispatcher program picks another at once.",
+        "operationId": "reassign_api_v1_incidents__incident_id__reassign_post",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "incident_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Incident Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Reassign"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IncidentOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/incidents/{incident_id}/note": {
       "get": {
         "tags": [
@@ -707,6 +765,98 @@
                 }
               }
             }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/trips/{trip_id}/breakdown": {
+      "post": {
+        "tags": [
+          "dispatch"
+        ],
+        "summary": "Breakdown",
+        "description": "The unit cannot go on. The patient goes back to the front of the queue for another.",
+        "operationId": "breakdown_api_v1_trips__trip_id__breakdown_post",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "trip_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Trip Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Position"
+              }
+            }
+          }
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/alerts/{alert_id}/acknowledge": {
+      "post": {
+        "tags": [
+          "dispatch"
+        ],
+        "summary": "Acknowledge Alert",
+        "description": "Tells other dispatchers that someone is on it. It closes when the cause is gone.",
+        "operationId": "acknowledge_alert_api_v1_alerts__alert_id__acknowledge_post",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "alert_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Alert Id"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
           },
           "422": {
             "description": "Validation Error",
@@ -1347,6 +1497,45 @@
       }
     }
   },
+  "webhooks": {
+    "live-picture": {
+      "post": {
+        "summary": "Live Picture",
+        "description": "Not a route: describes the messages on /ws/live, so the web app gets their types.",
+        "operationId": "live_picturelive_picture_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LivePicture"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
   "components": {
     "schemas": {
       "AccessToken": {
@@ -1374,6 +1563,16 @@
         ],
         "title": "Advance"
       },
+      "AlertKind": {
+        "type": "string",
+        "enum": [
+          "p1_not_accepted",
+          "no_unit",
+          "signal_lost",
+          "breakdown"
+        ],
+        "title": "AlertKind"
+      },
       "Answer": {
         "type": "string",
         "enum": [
@@ -1382,6 +1581,19 @@
           "not_sure"
         ],
         "title": "Answer"
+      },
+      "AssignmentStatus": {
+        "type": "string",
+        "enum": [
+          "offered",
+          "accepted",
+          "rejected",
+          "expired",
+          "failed",
+          "cancelled",
+          "completed"
+        ],
+        "title": "AssignmentStatus"
       },
       "AuditOut": {
         "properties": {
@@ -1448,11 +1660,55 @@
         ],
         "title": "Beds"
       },
+      "Considered": {
+        "properties": {
+          "unit": {
+            "type": "string",
+            "title": "Unit"
+          },
+          "equipment": {
+            "$ref": "#/components/schemas/Equipment"
+          },
+          "travel_seconds": {
+            "type": "number",
+            "title": "Travel Seconds"
+          },
+          "note": {
+            "type": "string",
+            "title": "Note"
+          }
+        },
+        "type": "object",
+        "required": [
+          "unit",
+          "equipment",
+          "travel_seconds",
+          "note"
+        ],
+        "title": "Considered"
+      },
       "DecisionOut": {
         "properties": {
           "unit": {
             "type": "string",
             "title": "Unit"
+          },
+          "outcome": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AssignmentStatus"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "considered": {
+            "items": {
+              "$ref": "#/components/schemas/Considered"
+            },
+            "type": "array",
+            "title": "Considered"
           },
           "strategy": {
             "type": "string",
@@ -1474,6 +1730,8 @@
         "type": "object",
         "required": [
           "unit",
+          "outcome",
+          "considered",
           "strategy",
           "reasons",
           "created_at"
@@ -1620,6 +1878,14 @@
               }
             ],
             "title": "Hospital"
+          },
+          "patient_aboard": {
+            "type": "boolean",
+            "title": "Patient Aboard"
+          },
+          "replacing": {
+            "type": "boolean",
+            "title": "Replacing"
           }
         },
         "type": "object",
@@ -1633,7 +1899,9 @@
           "longitude",
           "created_at",
           "unit",
-          "hospital"
+          "hospital",
+          "patient_aboard",
+          "replacing"
         ],
         "title": "IncidentOut"
       },
@@ -1705,6 +1973,288 @@
           "transfer"
         ],
         "title": "Kind"
+      },
+      "LiveAlert": {
+        "properties": {
+          "id": {
+            "type": "integer",
+            "title": "Id"
+          },
+          "incident_id": {
+            "type": "integer",
+            "title": "Incident Id"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/AlertKind"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          },
+          "acknowledged_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Acknowledged At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "incident_id",
+          "kind",
+          "created_at",
+          "acknowledged_at"
+        ],
+        "title": "LiveAlert"
+      },
+      "LiveHospital": {
+        "properties": {
+          "id": {
+            "type": "integer",
+            "title": "Id"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "latitude": {
+            "type": "number",
+            "title": "Latitude"
+          },
+          "longitude": {
+            "type": "number",
+            "title": "Longitude"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "latitude",
+          "longitude"
+        ],
+        "title": "LiveHospital"
+      },
+      "LiveIncident": {
+        "properties": {
+          "id": {
+            "type": "integer",
+            "title": "Id"
+          },
+          "severity": {
+            "type": "integer",
+            "title": "Severity"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/Kind"
+          },
+          "status": {
+            "$ref": "#/components/schemas/TripStatus"
+          },
+          "latitude": {
+            "type": "number",
+            "title": "Latitude"
+          },
+          "longitude": {
+            "type": "number",
+            "title": "Longitude"
+          },
+          "waiting_since": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Waiting Since"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          },
+          "patient_aboard": {
+            "type": "boolean",
+            "title": "Patient Aboard"
+          },
+          "unit_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Unit Id"
+          },
+          "unit": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Unit"
+          },
+          "hospital_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Hospital Id"
+          },
+          "hospital": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Hospital"
+          },
+          "eta_seconds": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Eta Seconds"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "severity",
+          "kind",
+          "status",
+          "latitude",
+          "longitude",
+          "waiting_since",
+          "created_at",
+          "patient_aboard",
+          "unit_id",
+          "unit",
+          "hospital_id",
+          "hospital",
+          "eta_seconds"
+        ],
+        "title": "LiveIncident"
+      },
+      "LivePicture": {
+        "properties": {
+          "at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "At"
+          },
+          "units": {
+            "items": {
+              "$ref": "#/components/schemas/LiveUnit"
+            },
+            "type": "array",
+            "title": "Units"
+          },
+          "incidents": {
+            "items": {
+              "$ref": "#/components/schemas/LiveIncident"
+            },
+            "type": "array",
+            "title": "Incidents"
+          },
+          "hospitals": {
+            "items": {
+              "$ref": "#/components/schemas/LiveHospital"
+            },
+            "type": "array",
+            "title": "Hospitals"
+          },
+          "alerts": {
+            "items": {
+              "$ref": "#/components/schemas/LiveAlert"
+            },
+            "type": "array",
+            "title": "Alerts"
+          }
+        },
+        "type": "object",
+        "required": [
+          "at",
+          "units",
+          "incidents",
+          "hospitals",
+          "alerts"
+        ],
+        "title": "LivePicture",
+        "description": "What the server sends over /ws/live every second."
+      },
+      "LiveUnit": {
+        "properties": {
+          "id": {
+            "type": "integer",
+            "title": "Id"
+          },
+          "registration": {
+            "type": "string",
+            "title": "Registration"
+          },
+          "equipment": {
+            "$ref": "#/components/schemas/Equipment"
+          },
+          "status": {
+            "$ref": "#/components/schemas/UnitStatus"
+          },
+          "latitude": {
+            "type": "number",
+            "title": "Latitude"
+          },
+          "longitude": {
+            "type": "number",
+            "title": "Longitude"
+          },
+          "seen_seconds_ago": {
+            "type": "integer",
+            "title": "Seen Seconds Ago"
+          },
+          "incident_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Incident Id"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "registration",
+          "equipment",
+          "status",
+          "latitude",
+          "longitude",
+          "seen_seconds_ago",
+          "incident_id"
+        ],
+        "title": "LiveUnit"
       },
       "NewHospital": {
         "properties": {
@@ -1888,6 +2438,21 @@
         ],
         "title": "Readiness"
       },
+      "Reassign": {
+        "properties": {
+          "reason": {
+            "type": "string",
+            "maxLength": 200,
+            "minLength": 3,
+            "title": "Reason"
+          }
+        },
+        "type": "object",
+        "required": [
+          "reason"
+        ],
+        "title": "Reassign"
+      },
       "Role": {
         "type": "string",
         "enum": [
@@ -2054,6 +2619,10 @@
             "type": "number",
             "title": "Longitude"
           },
+          "patient_aboard": {
+            "type": "boolean",
+            "title": "Patient Aboard"
+          },
           "seconds_to_answer": {
             "anyOf": [
               {
@@ -2096,6 +2665,7 @@
           "kind",
           "latitude",
           "longitude",
+          "patient_aboard",
           "seconds_to_answer",
           "travel_seconds",
           "hospital"

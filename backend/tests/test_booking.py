@@ -16,12 +16,7 @@ from app.dispatch.travel import Point, TravelTimes
 from app.dispatch.worker import lead
 from app.identity.domain import Role
 from tests.city import City
-from tests.conftest import SignedIn, Sql
-
-
-@pytest.fixture
-def city(client: TestClient, signed_in: SignedIn, sql: Sql) -> City:
-    return City(client, signed_in, sql)
+from tests.conftest import SignedIn
 
 
 def test_100_simultaneous_requests_for_20_units(city: City) -> None:
@@ -140,7 +135,11 @@ def test_changes_while_choosing_are_noticed(
     city.add_hospital("H", beds=2)
     ours, theirs = city.sos(), city.sos()
     rival_booker = Booker(
-        city.booker.sessions, TravelTimes(None), PriorityAware(), city.booker.settings
+        city.booker.sessions,
+        TravelTimes(None),
+        PriorityAware(),
+        city.booker.settings,
+        city.booker.live,
     )
     to_one = city.booker.travel.to_one
 
@@ -317,6 +316,14 @@ def test_random_actions_never_lose_a_unit_or_a_bed(city: City, seed: int) -> Non
             reply = city.client.patch(url, json=place, headers=city.drivers[name])
             assert reply.status_code in (200, 409)
 
+    def break_down(name: str) -> None:
+        trip = city.trip(name)
+        if trip:
+            assert city.break_down(name, north=0.01, trip_id=trip["id"]) in (204, 409)
+
+    def reassign(incident: int) -> None:
+        assert city.reassign(incident) in (200, 409)
+
     def cancel(incident: int) -> None:
         url = f"/api/v1/incidents/{incident}/cancel"
         assert city.client.post(url, headers=city.staff).status_code in (200, 409)
@@ -333,6 +340,10 @@ def test_random_actions_never_lose_a_unit_or_a_bed(city: City, seed: int) -> Non
                 jobs.append(pool.submit(driver_acts, name, dice.choice(likely)))
             if dice.random() < 0.3:
                 jobs.append(pool.submit(cancel, dice.choice(incidents)))
+            if dice.random() < 0.3:
+                jobs.append(pool.submit(break_down, dice.choice(names)))
+            if dice.random() < 0.3:
+                jobs.append(pool.submit(reassign, dice.choice(incidents)))
             for job in jobs:
                 job.result()
             city.check_rules(beds=8)

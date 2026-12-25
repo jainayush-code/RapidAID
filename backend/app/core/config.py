@@ -25,6 +25,9 @@ class Settings(BaseSettings):
     osrm_url: HttpUrl | None = None  # without it, travel times are estimated
     offer_seconds: int = Field(default=30, ge=1, le=300)
     position_max_age_seconds: int = Field(default=30, ge=5, le=600)
+    alert_p1_seconds: int = Field(default=60, ge=1)
+    alert_no_unit_seconds: int = Field(default=120, ge=1)
+    alert_signal_seconds: int = Field(default=60, ge=1)
     dispatch_interval_seconds: float = Field(default=0.5, gt=0, le=10)
     health_timeout_seconds: float = Field(default=2.0, gt=0, le=10)
 

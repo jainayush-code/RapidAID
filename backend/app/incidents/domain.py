@@ -74,6 +74,7 @@ class TripEvent(StrEnum):
     COMPLETE = "complete"
     BREAK_DOWN = "break_down"
     DIVERT = "divert"
+    REASSIGN = "reassign"
     CANCEL = "cancel"
 
 
@@ -87,22 +88,26 @@ MOVES: dict[TripStatus, dict[TripEvent, TripStatus]] = {
         TripEvent.ACCEPT: TripStatus.ACCEPTED,
         TripEvent.REJECT: TripStatus.REQUESTED,
         TripEvent.EXPIRE: TripStatus.REQUESTED,
+        TripEvent.REASSIGN: TripStatus.REQUESTED,
         TripEvent.CANCEL: TripStatus.CANCELLED,
     },
     TripStatus.ACCEPTED: {
         TripEvent.ARRIVE: TripStatus.AT_PICKUP,
         TripEvent.BREAK_DOWN: TripStatus.REQUESTED,
         TripEvent.DIVERT: TripStatus.REQUESTED,
+        TripEvent.REASSIGN: TripStatus.REQUESTED,
         TripEvent.CANCEL: TripStatus.CANCELLED,
     },
     TripStatus.AT_PICKUP: {
         TripEvent.DEPART: TripStatus.TO_HOSPITAL,
         TripEvent.BREAK_DOWN: TripStatus.REQUESTED,
+        TripEvent.REASSIGN: TripStatus.REQUESTED,
         TripEvent.CANCEL: TripStatus.CANCELLED,
     },
     TripStatus.TO_HOSPITAL: {
         TripEvent.COMPLETE: TripStatus.COMPLETED,
         TripEvent.BREAK_DOWN: TripStatus.REQUESTED,
+        TripEvent.REASSIGN: TripStatus.REQUESTED,
     },
     TripStatus.COMPLETED: {},
     TripStatus.CANCELLED: {},

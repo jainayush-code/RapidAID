@@ -48,11 +48,22 @@ class BedHold(Base):
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
 
 
+class Alert(Base):
+    __tablename__ = "alerts"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    incident_id: Mapped[int] = mapped_column(ForeignKey("incidents.id"))
+    kind: Mapped[str] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    acknowledged_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    resolved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
 class DispatchDecision(Base):
     __tablename__ = "dispatch_decisions"
     id: Mapped[int] = mapped_column(primary_key=True)
     incident_id: Mapped[int] = mapped_column(ForeignKey("incidents.id"))
     ambulance_id: Mapped[int] = mapped_column(ForeignKey("ambulances.id"))
+    assignment_id: Mapped[int | None] = mapped_column(ForeignKey("assignments.id"))
     strategy: Mapped[str] = mapped_column(Text)
     reasons: Mapped[list[str]] = mapped_column(JSONB)
     candidates: Mapped[list[dict[str, Any]]] = mapped_column(JSONB)

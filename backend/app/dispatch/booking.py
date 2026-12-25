@@ -14,8 +14,9 @@ from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.core.config import Settings
+from app.core.live import Live
 from app.dispatch import repository
-from app.dispatch.matching import Candidate, Strategy, WaitingIncident, explain
+from app.dispatch.matching import Candidate, Strategy, WaitingIncident, explain, why_not
 from app.dispatch.models import Assignment, BedHold, DispatchDecision
 from app.dispatch.release import held_bed, lock_incident
 from app.dispatch.travel import TravelTimes
@@ -55,11 +56,13 @@ class Booker:
         travel: TravelTimes,
         strategy: Strategy,
         settings: Settings,
+        live: Live,
     ) -> None:
         self.sessions = sessions
         self.travel = travel
         self.strategy = strategy
         self.settings = settings
+        self.live = live
 
     def seen_since(self) -> datetime:
         return datetime.now(UTC) - timedelta(seconds=self.settings.position_max_age_seconds)
@@ -69,7 +72,12 @@ class Booker:
             incident = await session.get(Incident, incident_id)
             if incident is None or incident.status != TripStatus.REQUESTED:
                 return Outcome.NOT_WAITING
-            units = await repository.nearby_units(session, incident, self.seen_since())
+            waited = (datetime.now(UTC) - incident.waiting_since).total_seconds()
+            # After a long wait, ask again the drivers who said no earlier.
+            ask_again = waited > self.settings.alert_no_unit_seconds
+            units = await repository.nearby_units(
+                session, incident, self.seen_since(), ask_again=ask_again
+            )
         if not units:
             return Outcome.NO_UNIT
 
@@ -87,8 +95,9 @@ class Booker:
         hospitals = await self.rank_hospitals(incident)
 
         async with self.sessions() as session:
-            outcome = await self._book(session, waiting, candidates, hospitals)
+            outcome, driver_id = await self._book(session, waiting, candidates, hospitals)
             await session.commit()
+        await self.live.trip_changed(driver_id)
         return outcome
 
     async def rank_hospitals(self, incident: Incident) -> list[int]:
@@ -109,10 +118,11 @@ class Booker:
         waiting: WaitingIncident,
         candidates: Sequence[Candidate],
         hospitals: Sequence[int],
-    ) -> Outcome:
+    ) -> tuple[Outcome, int | None]:
         incident = await lock_incident(session, waiting.id)
         if incident is None or incident.status != TripStatus.REQUESTED:
-            return Outcome.NOT_WAITING  # cancelled or booked while we were choosing
+            return Outcome.NOT_WAITING, None  # cancelled or booked while we were choosing
+        taken: set[int] = set()
         for candidate in self.strategy.rank(waiting, candidates):
             unit = await session.scalar(
                 select(Ambulance)
@@ -126,30 +136,40 @@ class Booker:
             )
             if unit is not None:
                 break
+            taken.add(candidate.ambulance_id)
         else:
-            return Outcome.UNITS_TAKEN
+            return Outcome.UNITS_TAKEN, None
 
         unit.status = UnitStatus.BUSY
         incident.status = next_status(TripStatus.REQUESTED, TripEvent.OFFER)
-        session.add(
-            Assignment(
-                incident_id=incident.id,
-                ambulance_id=unit.id,
-                offer_expires_at=datetime.now(UTC) + timedelta(seconds=self.settings.offer_seconds),
-            )
+        assignment = Assignment(
+            incident_id=incident.id,
+            ambulance_id=unit.id,
+            offer_expires_at=datetime.now(UTC) + timedelta(seconds=self.settings.offer_seconds),
         )
+        session.add(assignment)
+        await session.flush()
+
+        def note(other: Candidate) -> str:
+            if other.ambulance_id == candidate.ambulance_id:
+                return "Chosen"
+            if other.ambulance_id in taken:
+                return "Taken by another case a moment earlier"
+            return why_not(waiting, candidate, other)
+
         session.add(
             DispatchDecision(
                 incident_id=incident.id,
                 ambulance_id=unit.id,
+                assignment_id=assignment.id,
                 strategy=self.strategy.name,
                 reasons=explain(waiting, candidate, candidates),
-                candidates=[asdict(c) for c in candidates],
+                candidates=[asdict(c) | {"note": note(c)} for c in candidates],
             )
         )
         await session.flush()
         await hold_bed(session, incident, hospitals)  # with no free bed the unit still goes
-        return Outcome.OFFERED
+        return Outcome.OFFERED, unit.driver_id
 
     async def find_bed(self, incident_id: int) -> bool:
         """For a trip that started while every suitable bed was taken."""

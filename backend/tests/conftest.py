@@ -2,7 +2,7 @@ import os
 import secrets
 from collections.abc import Callable, Iterator
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 # Set before the app is imported, because settings are read once.
 os.environ |= {
@@ -27,6 +27,9 @@ from app.identity.domain import Role
 from app.identity.models import User
 from app.identity.security import create_access_token, hasher
 from app.main import create_app
+
+if TYPE_CHECKING:
+    from tests.city import City
 
 PASSWORD = "correct horse battery"  # noqa: S105 - test value
 PASSWORD_HASH = hasher.hash(PASSWORD)
@@ -111,3 +114,10 @@ def signed_in(client: TestClient, sql: Sql, settings: Settings) -> SignedIn:
         return {"Authorization": f"Bearer {create_access_token(user_id, settings)}"}
 
     return make
+
+
+@pytest.fixture
+def city(client: TestClient, signed_in: SignedIn, sql: Sql) -> "City":
+    from tests.city import City  # it imports this file
+
+    return City(client, signed_in, sql)

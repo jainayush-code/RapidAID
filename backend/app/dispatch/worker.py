@@ -10,6 +10,7 @@ import logging
 from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime, timedelta
 
+from redis.asyncio import Redis
 from sqlalchemy import exists, func, select, text, update
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import (
@@ -22,19 +23,24 @@ from sqlalchemy.ext.asyncio import (
 
 import app.models  # noqa: F401 - see that file
 from app.core.config import get_settings
+from app.core.live import Live
 from app.core.logging import configure_logging
 from app.dispatch import trips
+from app.dispatch.alerts import update_alerts
 from app.dispatch.booking import BED_HOLD, NEEDS_BED, Booker, Outcome
 from app.dispatch.matching import PriorityAware, WaitingIncident, queue_order
 from app.dispatch.models import Assignment, AssignmentStatus, BedHold, HoldStatus
 from app.dispatch.release import lock_incident, release_bed
 from app.dispatch.travel import TravelTimes
+from app.fleet.domain import UnitStatus
+from app.fleet.models import Ambulance
 from app.incidents.domain import Severity, TripStatus
 from app.incidents.models import Incident
 
 log = logging.getLogger("app.dispatcher")
 LEADER_LOCK = 7_210_001
 BATCH = 500
+RETIRE_AFTER = timedelta(minutes=5)
 RETRY_AFTER_ERROR = timedelta(seconds=5)
 
 
@@ -47,6 +53,8 @@ class Dispatcher:
         await self.expire_offers()
         await self.serve_queue()
         await self.look_after_beds()
+        await self.raise_alerts()
+        await self.retire_silent_units()
 
     async def each(self, ids: list[int], work: Callable[[int], Awaitable[object]]) -> None:
         """One broken row must not stop the rest."""
@@ -70,9 +78,11 @@ class Dispatcher:
 
         async def expire(assignment_id: int) -> None:
             async with self.sessions() as session:
-                if await trips.expire(session, assignment_id):
-                    log.info("offer expired", extra={"fields": {"assignment": assignment_id}})
+                unit = await trips.expire(session, assignment_id)
                 await session.commit()
+            if unit:
+                log.info("offer expired", extra={"fields": {"assignment": assignment_id}})
+                await self.booker.live.trip_changed(unit.driver_id)
 
         await self.each(ids, expire)
 
@@ -168,6 +178,25 @@ class Dispatcher:
         await self.each(release, release_unused)
         await self.each(find, self.booker.find_bed)
 
+    async def raise_alerts(self) -> None:
+        async with self.sessions() as session:
+            await update_alerts(session, self.booker.settings)
+            await session.commit()
+
+    async def retire_silent_units(self) -> None:
+        """A driver who closed the app without going offline should not look available."""
+        async with self.sessions() as session:
+            await session.execute(
+                update(Ambulance)
+                .where(
+                    Ambulance.status == UnitStatus.AVAILABLE,
+                    Ambulance.last_seen_at < datetime.now(UTC) - RETIRE_AFTER,
+                )
+                .values(status=UnitStatus.OFFLINE)
+                .execution_options(synchronize_session=False)
+            )
+            await session.commit()
+
 
 async def is_leader(connection: AsyncConnection) -> bool:
     """The lock belongs to this connection: if the process dies, PostgreSQL frees it."""
@@ -197,7 +226,8 @@ async def main() -> None:
     engine = create_async_engine(str(settings.database_url), pool_pre_ping=True)
     sessions = async_sessionmaker[AsyncSession](engine, expire_on_commit=False)
     travel = TravelTimes(str(settings.osrm_url) if settings.osrm_url else None)
-    dispatcher = Dispatcher(Booker(sessions, travel, PriorityAware(), settings))
+    live = Live(Redis.from_url(str(settings.redis_url)))
+    dispatcher = Dispatcher(Booker(sessions, travel, PriorityAware(), settings, live))
     while True:
         try:
             await lead(engine, dispatcher, settings.dispatch_interval_seconds)

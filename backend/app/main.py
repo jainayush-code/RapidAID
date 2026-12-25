@@ -10,6 +10,7 @@ from app.core import health
 from app.core.config import Settings, get_settings
 from app.core.errors import add_error_handlers
 from app.core.limits import RateLimiter
+from app.core.live import Live
 from app.core.logging import configure_logging
 from app.core.middleware import RequestContextMiddleware
 from app.dispatch import api as dispatch
@@ -17,6 +18,7 @@ from app.fleet import api as fleet
 from app.hospitals import api as hospitals
 from app.identity import api as identity
 from app.incidents import api as incidents
+from app.tracking.picture import LivePicture
 
 
 def create_app(settings: Settings | None = None) -> FastAPI:
@@ -31,6 +33,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         )
         app.state.sessions = async_sessionmaker(app.state.engine, expire_on_commit=False)
         app.state.redis = Redis.from_url(str(config.redis_url))
+        app.state.live = Live(app.state.redis)
         app.state.limiter = RateLimiter(app.state.redis)
         yield
         await app.state.redis.aclose()
@@ -44,4 +47,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     for module in (identity, incidents, dispatch, fleet, hospitals, admin):
         v1.include_router(module.router)
     app.include_router(v1)
+
+    @app.webhooks.post("live-picture")
+    def live_picture(body: LivePicture) -> None:
+        """Not a route: describes the messages on /ws/live, so the web app gets their types."""
+
     return app

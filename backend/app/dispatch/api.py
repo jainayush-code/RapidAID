@@ -1,14 +1,18 @@
 from datetime import UTC, datetime
 from enum import StrEnum
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel
 from sqlalchemy import and_, select
 
+from app.audit.models import record
 from app.core.db import Db
 from app.dispatch import trips
+from app.dispatch.alerts import acknowledge
 from app.dispatch.models import ACTIVE, Assignment, AssignmentStatus, BedHold, HoldStatus
 from app.dispatch.models import DispatchDecision as Decision
+from app.fleet.api import Position
+from app.fleet.domain import Equipment
 from app.fleet.models import Ambulance
 from app.hospitals.models import Hospital
 from app.identity.security import Dispatcher, Driver
@@ -33,6 +37,7 @@ class Trip(BaseModel):
     latitude: float
     longitude: float
     # Seconds, not a time, so a wrong clock on the driver's phone does not matter.
+    patient_aboard: bool  # collect the patient from another ambulance
     seconds_to_answer: float | None
     travel_seconds: float | None  # to the patient, as measured when the unit was chosen
     hospital: Destination | None
@@ -49,8 +54,17 @@ class Advance(BaseModel):
     step: Step
 
 
+class Considered(BaseModel):
+    unit: str
+    equipment: Equipment
+    travel_seconds: float
+    note: str
+
+
 class DecisionOut(BaseModel):
     unit: str
+    outcome: AssignmentStatus | None
+    considered: list[Considered]
     strategy: str
     reasons: list[str]
     created_at: datetime
@@ -97,6 +111,7 @@ async def current_trip(session: Db, driver_id: int) -> Trip | None:
         kind=incident.kind,
         latitude=incident.latitude,
         longitude=incident.longitude,
+        patient_aboard=incident.patient_aboard,
         seconds_to_answer=left,
         travel_seconds=travel[0] if travel else None,
         hospital=Destination(
@@ -144,13 +159,62 @@ async def advance(trip_id: int, body: Advance, user: Driver, session: Db) -> Tri
     return await current_trip(session, user.id)
 
 
+@router.post("/trips/{trip_id}/breakdown", status_code=204)
+async def breakdown(
+    trip_id: int, body: Position, user: Driver, session: Db, request: Request
+) -> None:
+    """The unit cannot go on. The patient goes back to the front of the queue for another."""
+    incident, assignment = await lock_trip(session, trip_id, user.id)
+    await trips.break_down(session, incident, assignment, (body.latitude, body.longitude))
+    record(session, user.id, "unit.broke_down", f"incident {incident.id}")
+    await session.commit()
+    await request.app.state.live.trip_changed(user.id)
+
+
+@router.post("/alerts/{alert_id}/acknowledge", status_code=204)
+async def acknowledge_alert(alert_id: int, user: Dispatcher, session: Db) -> None:
+    """Tells other dispatchers that someone is on it. It closes when the cause is gone."""
+    if not await acknowledge(session, alert_id):
+        raise HTTPException(404, "This alert is already closed")
+    record(session, user.id, "alert.acknowledged", f"alert {alert_id}")
+    await session.commit()
+
+
 @router.get("/incidents/{incident_id}/decisions")
 async def decisions(incident_id: int, _: Dispatcher, session: Db) -> list[DecisionOut]:
     """Why each unit was chosen, newest first."""
-    rows = await session.execute(
-        select(Ambulance.registration, Decision.strategy, Decision.reasons, Decision.created_at)
-        .join(Ambulance, Ambulance.id == Decision.ambulance_id)
-        .where(Decision.incident_id == incident_id)
-        .order_by(Decision.id.desc())
-    )
-    return [DecisionOut(unit=u, strategy=s, reasons=r, created_at=c) for u, s, r, c in rows]
+    rows = (
+        await session.execute(
+            select(Decision, Ambulance.registration, Assignment.status)
+            .join(Ambulance, Ambulance.id == Decision.ambulance_id)
+            .outerjoin(Assignment, Assignment.id == Decision.assignment_id)
+            .where(Decision.incident_id == incident_id)
+            .order_by(Decision.id.desc())
+        )
+    ).all()
+    mentioned = {c["ambulance_id"] for decision, _, _ in rows for c in decision.candidates}
+    names = {
+        unit_id: name
+        for unit_id, name in await session.execute(
+            select(Ambulance.id, Ambulance.registration).where(Ambulance.id.in_(mentioned))
+        )
+    }
+    return [
+        DecisionOut(
+            unit=unit,
+            outcome=outcome,
+            strategy=decision.strategy,
+            reasons=decision.reasons,
+            created_at=decision.created_at,
+            considered=[
+                Considered(
+                    unit=names.get(c["ambulance_id"], "Removed unit"),
+                    equipment=c["equipment"],
+                    travel_seconds=c["travel_seconds"],
+                    note=c.get("note", ""),
+                )
+                for c in sorted(decision.candidates, key=lambda c: c["travel_seconds"])
+            ],
+        )
+        for decision, unit, outcome in rows
+    ]

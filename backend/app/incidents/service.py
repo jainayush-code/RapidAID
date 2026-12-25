@@ -6,10 +6,11 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.audit.models import record
 from app.dispatch.models import AssignmentStatus
 from app.dispatch.release import lock_incident, release_bed, release_unit
+from app.dispatch.trips import replace_unit
 from app.fleet.domain import UnitStatus
 from app.identity.models import User
 from app.incidents import repository
-from app.incidents.domain import Kind, Severity, TripEvent, TripStatus, next_status
+from app.incidents.domain import Kind, MoveNotAllowed, Severity, TripEvent, TripStatus, next_status
 from app.incidents.models import Incident
 
 
@@ -66,11 +67,27 @@ async def save_sos(
     return incident
 
 
-async def cancel(session: AsyncSession, incident_id: int, user: User) -> None:
+async def reassign(session: AsyncSession, incident_id: int, user: User, reason: str) -> int | None:
+    """Returns the driver whose trip this was."""
     incident = await lock_incident(session, incident_id)
     assert incident is not None  # noqa: S101 - the route has already found it
+    unit = await replace_unit(session, incident, TripEvent.REASSIGN, UnitStatus.AVAILABLE)
+    record(session, user.id, "incident.reassigned", f"incident {incident_id}: {reason}")
+    await session.commit()
+    return unit.driver_id if unit else None
+
+
+async def cancel(session: AsyncSession, incident_id: int, user: User) -> int | None:
+    """Returns the driver whose trip this was, if any."""
+    incident = await lock_incident(session, incident_id)
+    assert incident is not None  # noqa: S101 - the route has already found it
+    if incident.patient_aboard:  # waiting for a replacement after leaving for hospital
+        raise MoveNotAllowed(TripStatus.TO_HOSPITAL, TripEvent.CANCEL)
     incident.status = next_status(TripStatus(incident.status), TripEvent.CANCEL)
-    await release_unit(session, incident_id, AssignmentStatus.CANCELLED, UnitStatus.AVAILABLE)
+    unit = await release_unit(
+        session, incident_id, AssignmentStatus.CANCELLED, UnitStatus.AVAILABLE
+    )
     await release_bed(session, incident_id)
     record(session, user.id, "incident.cancelled", f"incident {incident_id}")
     await session.commit()
+    return unit.driver_id if unit else None

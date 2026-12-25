@@ -22,7 +22,9 @@ class City:
         self.staff = signed_in(Role.DISPATCHER)
         self.drivers: dict[str, Headers] = {}
         state = client.app.state  # type: ignore[attr-defined]
-        self.booker = Booker(state.sessions, TravelTimes(None), PriorityAware(), state.settings)
+        self.booker = Booker(
+            state.sessions, TravelTimes(None), PriorityAware(), state.settings, state.live
+        )
         self.dispatcher = Dispatcher(self.booker)
 
     def call(self, function: Any, *args: Any) -> Any:
@@ -97,6 +99,27 @@ class City:
         return self.client.post(
             f"/api/v1/trips/{trip_id}/{path}", json=body, headers=self.drivers[name]
         ).status_code
+
+    def break_down(self, name: str, north: float = 0, trip_id: int | None = None) -> int:
+        trip = self.trip(name)
+        trip_id = trip_id or (trip or {}).get("id")
+        place = {"latitude": LATITUDE + north, "longitude": LONGITUDE}
+        return self.client.post(
+            f"/api/v1/trips/{trip_id}/breakdown", json=place, headers=self.drivers[name]
+        ).status_code
+
+    def reassign(self, incident_id: int, reason: str = "driver not moving") -> int:
+        return self.client.post(
+            f"/api/v1/incidents/{incident_id}/reassign", json={"reason": reason}, headers=self.staff
+        ).status_code
+
+    def open_alerts(self) -> list[str]:
+        rows = self.sql("SELECT kind FROM alerts WHERE resolved_at IS NULL ORDER BY kind")
+        return [kind for (kind,) in rows]
+
+    def on_the_way(self, name: str, *steps: str) -> None:
+        for step in ("accept", *steps):
+            assert self.act(name, step) == 200
 
     def check_rules(self, beds: int) -> None:
         """Nothing double booked, nothing lost and nothing stuck."""

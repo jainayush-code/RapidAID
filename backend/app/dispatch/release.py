@@ -26,20 +26,21 @@ async def lock_incident(session: AsyncSession, incident_id: int) -> Incident | N
 
 async def release_unit(
     session: AsyncSession, incident_id: int, outcome: AssignmentStatus, unit_becomes: UnitStatus
-) -> None:
-    """The caller must already hold the incident lock."""
+) -> Ambulance | None:
+    """The caller must already hold the incident lock. Returns the unit, if there was one."""
     assignment = await session.scalar(
         select(Assignment)
         .where(Assignment.incident_id == incident_id, Assignment.status.in_(ACTIVE))
         .execution_options(populate_existing=True)
     )
     if assignment is None:
-        return
+        return None
     unit = await session.get_one(
         Ambulance, assignment.ambulance_id, with_for_update=True, populate_existing=True
     )
     assignment.status = outcome
     unit.status = unit_becomes
+    return unit
 
 
 async def held_bed(session: AsyncSession, incident_id: int) -> BedHold | None:

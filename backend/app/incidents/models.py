@@ -1,6 +1,6 @@
 from datetime import datetime
 
-from sqlalchemy import DateTime, ForeignKey, SmallInteger, Text, func
+from sqlalchemy import DateTime, ForeignKey, SmallInteger, Text, false, func
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.core.crypto import EncryptedText
@@ -23,5 +23,9 @@ class Incident(Base):
     next_attempt_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now()
     )
+    waiting_since: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
+    patient_aboard: Mapped[bool] = mapped_column(default=False, server_default=false())
     latitude: Mapped[float]
     longitude: Mapped[float]

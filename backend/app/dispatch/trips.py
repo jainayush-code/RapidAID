@@ -5,6 +5,7 @@ from datetime import UTC, datetime
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.dispatch.alerts import report_breakdown
 from app.dispatch.models import ACTIVE, Assignment, AssignmentStatus, HoldStatus
 from app.dispatch.release import held_bed, lock_incident, release_unit
 from app.fleet.domain import UnitStatus
@@ -49,6 +50,37 @@ async def accept(incident: Incident, assignment: Assignment) -> None:
     assignment.status = AssignmentStatus.ACCEPTED
 
 
+async def replace_unit(
+    session: AsyncSession, incident: Incident, event: TripEvent, unit_becomes: UnitStatus
+) -> Ambulance | None:
+    """Take the unit off this trip and put the patient back in the queue.
+
+    The held bed stays: the patient is still going there. The unit is marked as failed for
+    this incident, so the search will not send it straight back.
+    """
+    was_aboard = incident.status == TripStatus.TO_HOSPITAL or incident.patient_aboard
+    left_pickup = incident.status == TripStatus.TO_HOSPITAL
+    move(incident, event)
+    unit = await release_unit(session, incident.id, AssignmentStatus.FAILED, unit_becomes)
+    incident.waiting_since = datetime.now(UTC)
+    if left_pickup and unit and unit.latitude is not None and unit.longitude is not None:
+        # The patient is inside the stopped ambulance, so help must go there instead.
+        incident.latitude, incident.longitude = unit.latitude, unit.longitude
+    incident.patient_aboard = was_aboard
+    return unit
+
+
+async def break_down(
+    session: AsyncSession, incident: Incident, assignment: Assignment, place: tuple[float, float]
+) -> None:
+    unit = await session.get_one(Ambulance, assignment.ambulance_id, with_for_update=True)
+    unit.latitude, unit.longitude = place
+    await session.flush()
+    # Offline until its driver goes online again, once it is repaired.
+    await replace_unit(session, incident, TripEvent.BREAK_DOWN, UnitStatus.OFFLINE)
+    await report_breakdown(session, incident.id)
+
+
 async def reject(session: AsyncSession, incident: Incident) -> None:
     move(incident, TripEvent.REJECT)
     # The bed stays held: the next unit will take the same patient to the same place.
@@ -64,15 +96,15 @@ async def advance(session: AsyncSession, incident: Incident, event: TripEvent) -
             hold.status = HoldStatus.USED
 
 
-async def expire(session: AsyncSession, assignment_id: int) -> bool:
+async def expire(session: AsyncSession, assignment_id: int) -> Ambulance | None:
+    """Returns the unit that lost the offer, or None if it was answered just in time."""
     incident_id = await session.scalar(
         select(Assignment.incident_id).where(Assignment.id == assignment_id)
     )
     incident = await lock_incident(session, incident_id) if incident_id else None
     assignment = await session.get(Assignment, assignment_id, populate_existing=True)
     if incident is None or assignment is None or assignment.status != AssignmentStatus.OFFERED:
-        return False  # answered just in time
+        return None
     move(incident, TripEvent.EXPIRE)
     # Offline, so a driver who has walked away does not hold up the next patient.
-    await release_unit(session, incident.id, AssignmentStatus.EXPIRED, UnitStatus.OFFLINE)
-    return True
+    return await release_unit(session, incident.id, AssignmentStatus.EXPIRED, UnitStatus.OFFLINE)

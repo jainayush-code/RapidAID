@@ -56,6 +56,19 @@ def cost(incident: WaitingIncident, candidate: Candidate) -> float:
     return total
 
 
+def why_not(incident: WaitingIncident, chosen: Candidate, other: Candidate) -> str:
+    """Why this other unit was passed over."""
+    if incident.severity == Severity.P1 and suits_p1(chosen) and not suits_p1(other):
+        if other.equipment == Equipment.BASIC:
+            return "Basic equipment"
+        return "More than 15 minutes away"
+    if other.travel_seconds >= chosen.travel_seconds:
+        return "Slower"
+    if other.equipment == Equipment.ADVANCED and incident.severity >= Severity.P3:
+        return "Kept free for serious cases"
+    return "Last free unit in its area"
+
+
 def explain(
     incident: WaitingIncident, chosen: Candidate, candidates: Sequence[Candidate]
 ) -> list[str]:
