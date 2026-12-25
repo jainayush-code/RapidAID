@@ -1,0 +1,174 @@
+// One busy minute: 2,000 ambulances report every 4 seconds while SOS requests pour in.
+// Start it with: python load-tests/run.py
+import { SharedArray } from "k6/data";
+import exec from "k6/execution";
+import http from "k6/http";
+import { Counter, Rate, Trend } from "k6/metrics";
+import { WebSocket } from "k6/websockets";
+
+const API = "http://api:8000/api/v1";
+const LIVE = "ws://tracking:8001/ws";
+const RATE = Number(__ENV.SOS_PER_SECOND || 50);
+const SECONDS = Number(__ENV.SECONDS || 60);
+const WARM_UP = 12; // every ambulance is connected before the first SOS
+const COOL_DOWN = 8;
+const PHONES_PER_VU = 50;
+const REPORT_EVERY = 4000;
+
+const load = (name) =>
+  new SharedArray(name, () => JSON.parse(open("/scripts/.people.json"))[name]);
+const [drivers, callers, places, staff] = ["drivers", "callers", "places", "staff"].map(load);
+
+const sosTime = new Trend("sos_time", true);
+const sosSaved = new Rate("sos_saved");
+const freshness = new Trend("map_freshness", true);
+const reports = new Counter("position_reports");
+const answered = new Counter("position_answers");
+const tripSteps = new Rate("trip_steps_ok");
+const reconnected = new Counter("reconnections");
+
+export const options = {
+  discardResponseBodies: false,
+  summaryTrendStats: ["med", "p(95)", "p(99)", "max"],
+  scenarios: {
+    ambulances: {
+      executor: "per-vu-iterations",
+      vus: drivers.length / PHONES_PER_VU,
+      iterations: 1,
+      maxDuration: "3m",
+      exec: "ambulances",
+    },
+    sos: {
+      executor: "constant-arrival-rate",
+      rate: RATE,
+      timeUnit: "1s",
+      duration: `${SECONDS}s`,
+      startTime: `${WARM_UP}s`,
+      preAllocatedVUs: 50,
+      maxVUs: 300,
+      exec: "sos",
+    },
+    map: { executor: "per-vu-iterations", vus: 5, iterations: 1, maxDuration: "3m", exec: "map" },
+  },
+  thresholds: {
+    sos_time: ["p(95)<200"],
+    sos_saved: ["rate>0.999"],
+    map_freshness: ["p(95)<2000"],
+    dropped_iterations: ["count<1"],
+  },
+};
+
+const headers = (token) => ({
+  Authorization: `Bearer ${token}`,
+  "Content-Type": "application/json",
+});
+
+export function sos() {
+  const n = exec.scenario.iterationInTest;
+  const place = places[(n * 7) % places.length];
+  const severe = n % 10 === 0;
+  const body = {
+    latitude: place[0],
+    longitude: place[1],
+    awake: severe ? "no" : "yes",
+    breathing: "yes",
+    bleeding: "no",
+    kind: ["illness", "injury", "accident", "chest_pain"][n % 4],
+  };
+  const reply = http.post(`${API}/incidents`, JSON.stringify(body), {
+    headers: { ...headers(callers[n % callers.length]), "Idempotency-Key": `load-test-key-${n}-0` },
+    tags: { name: "sos" },
+  });
+  sosTime.add(reply.timings.duration);
+  sosSaved.add(reply.status === 202);
+}
+
+/** One phone: reports its place and accepts every trip. A real trip takes half an hour, so
+ * within this minute half of the units stay busy. The others finish at once, so that a unit is
+ * always free and the time to the first offer can be measured for everyone. */
+function phone(index, endsAt) {
+  const token = drivers[index];
+  const [latitude, longitude] = places[index];
+  const socket = new WebSocket(`${LIVE}/driver`);
+  let busy = false;
+  let closing = false;
+  const report = () => {
+    socket.send(JSON.stringify({ latitude, longitude }));
+    reports.add(1);
+  };
+
+  async function drive() {
+    if (busy) return;
+    busy = true;
+    const ask = (method, path, body) =>
+      http.asyncRequest(method, `${API}${path}`, body ? JSON.stringify(body) : null, {
+        headers: headers(token),
+        tags: { name: path.replace(/\d+/g, "{id}") },
+      });
+    const trip = (await ask("GET", "/trips/current")).json();
+    if (trip && trip.status === "offered") {
+      const accepted = await ask("POST", `/trips/${trip.id}/accept`);
+      tripSteps.add(accepted.status === 200);
+      for (const step of index % 2 ? [] : ["arrive", "depart", "complete"]) {
+        const moved = await ask("POST", `/trips/${trip.id}/advance`, { step });
+        tripSteps.add(moved.status === 200);
+      }
+    }
+    busy = false;
+  }
+
+  let timer;
+  socket.onopen = () => {
+    socket.send(JSON.stringify({ token }));
+    report();
+    timer = setInterval(report, REPORT_EVERY);
+    setTimeout(() => {
+      closing = true;
+      clearInterval(timer);
+      socket.close();
+    }, endsAt - Date.now());
+  };
+  socket.onmessage = (event) => {
+    if (event.data.includes("received")) answered.add(1);
+    else drive();
+  };
+  socket.onclose = () => {
+    clearInterval(timer);
+    if (closing || endsAt - Date.now() < 2000) return;
+    reconnected.add(1); // after a short, uneven wait, like the web app
+    setTimeout(() => phone(index, endsAt), 500 + Math.random() * 500);
+  };
+  socket.onerror = () => {};
+}
+
+export function ambulances() {
+  const first = exec.scenario.iterationInTest * PHONES_PER_VU;
+  const endsAt = Date.now() + (WARM_UP + SECONDS + COOL_DOWN) * 1000;
+  for (let n = 0; n < PHONES_PER_VU; n++) {
+    // Spread over the 4 seconds, as real phones are.
+    const wait = 500 + (REPORT_EVERY * n) / PHONES_PER_VU + Math.random() * 80;
+    setTimeout(() => phone(first + n, endsAt), wait);
+  }
+}
+
+/** Five control rooms. Freshness is the worst case: how old the picture on the screen was at
+ * the moment the next one replaced it. */
+export function map() {
+  const token = staff[exec.scenario.iterationInTest];
+  const socket = new WebSocket(`${LIVE}/live`);
+  socket.onopen = () => {
+    socket.send(JSON.stringify({ token }));
+    setTimeout(() => socket.close(), (WARM_UP + SECONDS) * 1000);
+  };
+  let last = null;
+  socket.onmessage = (event) => {
+    const at = Date.parse(JSON.parse(event.data).at);
+    if (last !== null) freshness.add(Date.now() - last);
+    last = at;
+  };
+}
+
+export function handleSummary(data) {
+  const values = Object.entries(data.metrics).map(([name, metric]) => [name, metric.values]);
+  return { "/scripts/.summary.json": JSON.stringify(Object.fromEntries(values)) };
+}

@@ -1,0 +1,35 @@
+# Runs the load test on a GitHub machine (4 processors), so anyone can repeat it on the same
+# kind of computer. Given a "before" commit, it first tests the backend of that commit.
+name: Load test
+on:
+  workflow_dispatch:
+    inputs:
+      before: { description: "Commit to compare with (optional)", default: "" }
+      sos: { description: "SOS requests per second", default: "50" }
+  push: { branches: [load-test] }
+permissions:
+  contents: read
+env:
+  # The end of phase 3, before anything was tuned.
+  BEFORE: ${{ inputs.before || (github.event_name == 'push' && '389a21598250646e6809606ea699663629e3bffe') || '' }}
+  SOS: ${{ inputs.sos || '50' }}
+
+jobs:
+  load-test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      - name: The backend as it was before
+        if: env.BEFORE != ''
+        env: { API_PROCESSES: "1" }
+        run: |
+          rm -rf backend && git checkout "$BEFORE" -- backend
+          python3 load-tests/run.py --sos "$SOS" --save before --why
+          git reset -q && rm -rf backend && git checkout -- backend
+      - name: The backend as it is now
+        run: python3 load-tests/run.py --sos "$SOS" --save after --why
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with: { name: load-test-results, path: load-tests/results }
