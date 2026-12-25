@@ -9,3 +9,21 @@ Write what you saw, the cause, the fix, and the test that now prevents it.
   path when it loads compiled files.
 - **Fix:** put the virtual environment on a short path with `UV_PROJECT_ENVIRONMENT`, or
   keep the project in a shorter folder. No code change was needed.
+
+## 25 December 2026: every booking failed, although all tests passed
+
+- **Saw:** in the running system no driver ever got an offer. The dispatcher logged an error for
+  each incident when saving the booking.
+- **Cause:** the dispatcher is a separate program and never imported the `users` table, which
+  bookings refer to through a foreign key. The tests load the whole app, which imports
+  everything, so they could not see it.
+- **Fix:** `app/models.py` loads every table, and each program imports it.
+- **Test:** `test_dispatcher_books_when_run_as_its_own_program` starts the real program.
+
+## 25 December 2026: retries of an SOS were refused as "too many requests"
+
+- **Saw:** 20 copies of one request, sent at the same instant, sometimes got a 429.
+- **Cause:** each copy checked "is this key new?" before any had been saved, so all 20 counted
+  towards the limit of 5.
+- **Fix:** only the copy that creates the incident counts, checked inside the same transaction.
+- **Test:** `test_simultaneous_retries_create_one_incident`.

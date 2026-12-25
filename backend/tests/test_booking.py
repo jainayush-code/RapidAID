@@ -59,10 +59,10 @@ def test_dispatcher_books_when_run_as_its_own_program(
         [sys.executable, "-m", "app.dispatch.worker"], env=os.environ | addresses
     )
     try:
-        for _ in range(100):
-            if city.show(incident)["status"] == "offered":
-                break
-            time.sleep(0.1)
+        give_up = time.monotonic() + 60  # a busy machine may take long to start a program
+        while city.show(incident)["status"] != "offered" and time.monotonic() < give_up:
+            city.sql("UPDATE ambulances SET last_seen_at = now() WHERE status = 'available'")
+            time.sleep(0.2)
     finally:
         program.kill()
         program.wait()

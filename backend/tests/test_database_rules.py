@@ -19,8 +19,9 @@ def booked(sql: Sql) -> dict[str, list[int]]:
     )
     incidents = sql(
         """INSERT INTO incidents (caller_id, idempotency_key, request_digest, severity,
-                                  bed_type, latitude, longitude)
-           SELECT :user, n, '', 1, 'icu', 0, 0 FROM unnest(ARRAY['a', 'b']) n RETURNING id""",
+                                  kind, bed_type, latitude, longitude)
+           SELECT :user, n, '', 1, 'illness', 'icu', 0, 0
+           FROM unnest(ARRAY['a', 'b']) n RETURNING id""",
         user=user,
     )
     units = sql(

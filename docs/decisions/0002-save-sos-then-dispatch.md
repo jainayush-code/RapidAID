@@ -17,8 +17,9 @@ SOS request, a slow or crashed dispatch could lose the call for help.
 
 ## Decision
 
-Option 2. Workers claim waiting rows with `FOR UPDATE SKIP LOCKED` and a short claim time.
-If a worker dies, its claim runs out and another worker takes the incident.
+Option 2. A waiting row stays in the table until a unit is booked for it, so a crash loses
+nothing. How several workers share the queue is decided in
+[note 4](0004-one-active-dispatcher.md).
 
 ## What it costs
 
