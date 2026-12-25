@@ -27,9 +27,10 @@ services:
 
   api:
     build: { context: backend, target: dev }
-    environment:
+    environment: &backend-env
       ENVIRONMENT: development
       LOG_LEVEL: ${LOG_LEVEL:-INFO}
+      OSRM_URL: ${OSRM_URL:-}
       DATABASE_URL: postgresql+asyncpg://rapidaid:local-only@db:5432/rapidaid
       REDIS_URL: redis://redis:6379
       # Production refuses to start with secrets that begin with "local-only".
@@ -50,6 +51,15 @@ services:
       interval: 5s
       start_period: 10s
       retries: 10
+
+  dispatcher:
+    build: { context: backend, target: dev }
+    environment: *backend-env
+    command: watchfiles "python -m app.dispatch.worker" app
+    volumes: ["./backend/app:/srv/app:ro"]
+    depends_on:
+      api: { condition: service_healthy }  # the API creates the tables first
+    restart: unless-stopped
 
   web:
     build: { context: frontend, target: dev }

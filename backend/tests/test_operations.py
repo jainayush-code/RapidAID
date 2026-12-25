@@ -71,7 +71,7 @@ def test_demo_city_is_added_once_and_can_sign_in(client: TestClient, sql: Sql) -
     assert client.portal
     assert client.portal.call(add) is True
     assert client.portal.call(add) is False
-    assert sql("SELECT count(*) FROM ambulances WHERE status = 'available'") == [(UNITS,)]
+    assert sql("SELECT count(*) FROM ambulances WHERE status = 'offline'") == [(UNITS,)]
     for name in ("caller", "driver1", "hospital", "dispatcher", "admin"):
         person = {"email": f"{name}@example.com", "password": PASSWORD}
         assert client.post("/api/v1/auth/login", json=person).status_code == 200

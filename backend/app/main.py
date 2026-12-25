@@ -12,6 +12,7 @@ from app.core.errors import add_error_handlers
 from app.core.limits import RateLimiter
 from app.core.logging import configure_logging
 from app.core.middleware import RequestContextMiddleware
+from app.dispatch import api as dispatch
 from app.fleet import api as fleet
 from app.hospitals import api as hospitals
 from app.identity import api as identity
@@ -25,7 +26,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         configure_logging(config.log_level)
         app.state.settings = config
-        app.state.engine = create_async_engine(str(config.database_url), pool_pre_ping=True)
+        app.state.engine = create_async_engine(
+            str(config.database_url), pool_pre_ping=True, pool_size=20
+        )
         app.state.sessions = async_sessionmaker(app.state.engine, expire_on_commit=False)
         app.state.redis = Redis.from_url(str(config.redis_url))
         app.state.limiter = RateLimiter(app.state.redis)
@@ -38,7 +41,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     add_error_handlers(app)
     app.include_router(health.router)
     v1 = APIRouter(prefix="/api/v1")
-    for module in (identity, incidents, fleet, hospitals, admin):
+    for module in (identity, incidents, dispatch, fleet, hospitals, admin):
         v1.include_router(module.router)
     app.include_router(v1)
     return app

@@ -2,7 +2,7 @@ from datetime import UTC, datetime
 
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, ConfigDict, Field
-from sqlalchemy import select
+from sqlalchemy import select, update
 
 from app.core.db import Db
 from app.fleet.domain import Equipment, UnitStatus
@@ -23,10 +23,13 @@ class UnitOut(BaseModel):
     longitude: float | None
 
 
-class Shift(BaseModel):
-    online: bool
+class Position(BaseModel):
     latitude: float = Field(ge=-90, le=90)
     longitude: float = Field(ge=-180, le=180)
+
+
+class Shift(Position):
+    online: bool
 
 
 @router.get("")
@@ -35,6 +38,20 @@ async def my_unit(user: Driver, session: Db) -> UnitOut:
     if unit is None:
         raise HTTPException(404, "No ambulance is assigned to you")
     return UnitOut.model_validate(unit)
+
+
+@router.post("/position", status_code=204)
+async def report_position(body: Position, user: Driver, session: Db) -> None:
+    """Sent every few seconds. Dispatch ignores units it has not heard from lately."""
+    updated = await session.execute(
+        update(Ambulance)
+        .where(Ambulance.driver_id == user.id)
+        .values(**body.model_dump(), last_seen_at=datetime.now(UTC))
+        .returning(Ambulance.id)
+    )
+    if updated.first() is None:
+        raise HTTPException(404, "No ambulance is assigned to you")
+    await session.commit()
 
 
 @router.patch("")

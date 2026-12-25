@@ -29,22 +29,30 @@ async def release_unit(
 ) -> None:
     """The caller must already hold the incident lock."""
     assignment = await session.scalar(
-        select(Assignment).where(
-            Assignment.incident_id == incident_id, Assignment.status.in_(ACTIVE)
-        )
+        select(Assignment)
+        .where(Assignment.incident_id == incident_id, Assignment.status.in_(ACTIVE))
+        .execution_options(populate_existing=True)
     )
     if assignment is None:
         return
-    unit = await session.get_one(Ambulance, assignment.ambulance_id, with_for_update=True)
+    unit = await session.get_one(
+        Ambulance, assignment.ambulance_id, with_for_update=True, populate_existing=True
+    )
     assignment.status = outcome
     unit.status = unit_becomes
 
 
+async def held_bed(session: AsyncSession, incident_id: int) -> BedHold | None:
+    return await session.scalar(
+        select(BedHold)
+        .where(BedHold.incident_id == incident_id, BedHold.status == HoldStatus.HELD)
+        .execution_options(populate_existing=True)
+    )
+
+
 async def release_bed(session: AsyncSession, incident_id: int) -> None:
     """The caller must already hold the incident lock."""
-    hold = await session.scalar(
-        select(BedHold).where(BedHold.incident_id == incident_id, BedHold.status == HoldStatus.HELD)
-    )
+    hold = await held_bed(session, incident_id)
     if hold is None:
         return
     hold.status = HoldStatus.RELEASED

@@ -6,6 +6,7 @@ from fastapi.responses import JSONResponse
 from starlette.exceptions import HTTPException
 
 from app.core.logging import trace_id
+from app.dispatch.trips import OfferClosed
 from app.incidents.domain import MoveNotAllowed
 
 CODES = {
@@ -44,7 +45,12 @@ async def on_move_not_allowed(_: Request, error: Exception) -> JSONResponse:
     return error_response(409, "move_not_allowed", str(error))
 
 
+async def on_offer_closed(_: Request, error: Exception) -> JSONResponse:
+    return error_response(409, "offer_closed", "This offer is no longer open")
+
+
 def add_error_handlers(app: FastAPI) -> None:
+    app.add_exception_handler(OfferClosed, on_offer_closed)
     app.add_exception_handler(MoveNotAllowed, on_move_not_allowed)
     app.add_exception_handler(HTTPException, on_http_error)
     app.add_exception_handler(RequestValidationError, on_invalid_input)

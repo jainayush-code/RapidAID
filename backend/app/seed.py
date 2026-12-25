@@ -6,13 +6,13 @@ Run with: python -m app.seed
 import asyncio
 import os
 import random
-from datetime import UTC, datetime
 
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine
 
+import app.models  # noqa: F401 - see that file
 from app.core.config import get_settings
-from app.fleet.domain import Equipment, UnitStatus
+from app.fleet.domain import Equipment
 from app.fleet.models import Ambulance
 from app.hospitals.domain import BedType
 from app.hospitals.models import BedInventory, Hospital
@@ -59,16 +59,15 @@ async def seed(session: AsyncSession, password: str) -> bool:
                 BedInventory(hospital_id=hospital.id, bed_type=bed_type, available=available)
             )
     session.add(account("hospital", Role.HOSPITAL, hospitals[0].id))
+    # Units start offline: only a driver who signs in and goes online gets offers.
     for n, driver in enumerate(drivers, 1):
         session.add(
             Ambulance(
                 registration=f"A-{n:02}",
                 equipment=Equipment.ADVANCED if n % 3 == 0 else Equipment.BASIC,
-                status=UnitStatus.AVAILABLE,
                 driver_id=driver.id,
                 latitude=CENTRE[0] + spread.uniform(-0.08, 0.08),
                 longitude=CENTRE[1] + spread.uniform(-0.08, 0.08),
-                last_seen_at=datetime.now(UTC),
             )
         )
     await session.commit()
