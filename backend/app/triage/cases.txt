@@ -1,0 +1,219 @@
+# Invented emergency calls, for measuring triage. No real person or event is behind any of them.
+# language | right severity | awake breathing bleeding (y, n or ? for not sure) | kind | what the caller wrote
+# The answers are what a frightened caller might press, so they often miss what the text says.
+en|1|yyn|illness|My father suddenly fell down and is not responding to anything I say
+en|1|y?n|illness|She is making gasping sounds and her lips are turning blue
+en|1|yyn|injury|He was pulled out of the pool, he is not breathing
+en|1|ny?|accident|Bike hit a truck, rider is unconscious on the road
+en|1|yyn|illness|Baby is choking on a grape and cannot cry or cough
+en|1|yyn|chest_pain|Severe chest pain and now he has collapsed, I can't find a pulse
+en|1|yyn|illness|Allergic reaction to peanuts, throat is closing and she can hardly breathe
+en|1|yyy|injury|Deep cut on the thigh, blood is spurting and he is getting pale and drowsy
+en|1|yyn|illness|She has been having a seizure for ten minutes and it is not stopping
+en|1|nyn|illness|My roommate took a whole bottle of sleeping pills, I cannot wake him up
+en|1|yyn|injury|Electric shock from the water heater, he is lying there and does not move
+en|1|yyn|illness|Diabetic, found her on the kitchen floor, she only groans when I shake her
+en|1|yyn|accident|Car upside down, the driver is trapped and has stopped talking to us
+en|1|?yn|illness|Old man in the park slumped on the bench, no response at all
+en|1|y?n|illness|Asthma attack, inhaler is not working, he can't speak a full sentence
+en|1|yyn|injury|Fell from the third floor, he is breathing strangely and not answering
+en|1|yyn|illness|The newborn is floppy and has gone blue around the mouth
+en|1|yyy|injury|Stabbed in the stomach, a lot of blood, he keeps fainting
+en|2|yyn|illness|One side of her face is drooping and her speech is slurred since this morning
+en|2|yyn|illness|Grandfather cannot lift his left arm suddenly and he is confused
+en|2|yyn|chest_pain|Tight pain in my chest going to my left arm and I am sweating
+en|2|yyn|illness|There is pressure on his chest like someone is sitting on it
+en|2|yy?|injury|Glass door broke, deep cut on the wrist, the towel is soaked with blood
+en|2|yyn|accident|Two cars crashed, everyone is awake but one woman has bad pain in her neck
+en|2|yyn|injury|Boiling oil fell on my mother's arms and chest, big blisters
+en|2|yyn|illness|He is vomiting blood, about two cups already
+en|2|yyn|illness|I am 34 weeks pregnant and I am bleeding a lot
+en|2|yyn|injury|Bone is sticking out of his leg after the fall
+en|2|yyn|illness|My son had a fit for two minutes, it has stopped but he is very sleepy
+en|2|yyn|illness|She drank floor cleaner by mistake, her mouth is burning
+en|2|yyn|injury|Hit his head on the stairs, now he keeps vomiting and is confused
+en|2|yyn|illness|Snake bit my foot in the garden and the leg is swelling fast
+en|2|yyn|illness|Baby of two months has a very high fever and will not feed
+en|2|yyn|illness|Sudden worst headache of my life and my neck is stiff
+en|2|yyn|accident|Scooter skidded at high speed, his stomach is hard and very painful
+en|2|yyn|illness|He feels very breathless when lying down and his feet are swollen
+en|2|yyn|injury|Finger cut off in the machine, we have it in ice
+en|2|yyn|illness|Labour pains every two minutes and the water has broken
+en|3|yyn|injury|I think my wrist is broken, it is swollen and I can't bend it
+en|3|yyn|illness|High fever for three days and body ache
+en|3|yyn|injury|Twisted my ankle playing football, I cannot walk on it
+en|3|yyn|illness|Stomach pain and loose motions since last night
+en|3|yyn|injury|Cut my finger while cooking, bleeding has stopped but it may need stitches
+en|3|yyn|illness|Vomiting twice after eating outside food, feeling weak
+en|3|yyn|illness|My back is locked, I cannot get up from the bed because of pain
+en|3|yyn|injury|Child fell from the bicycle, scraped knees and crying, no head injury
+en|3|yyn|illness|Kidney stone pain again, same as last year
+en|3|yyn|illness|Bad migraine with light hurting my eyes, I get these often
+en|3|yyn|injury|Dog bite on the hand, small wound, I washed it with soap
+en|3|yyn|illness|Feeling dizzy when I stand up, I did not eat today
+en|3|yyn|illness|Rash all over the body and itching, breathing is fine
+en|3|yyn|injury|Dropped a brick on my toe, the nail is black
+en|3|yyn|illness|Old mother is weak and is refusing food since yesterday
+en|3|yyn|illness|Ear pain and fever in my six year old
+en|3|yyn|injury|Shoulder came out of its place, it has happened before
+en|3|yyn|illness|Urine infection, burning and some fever
+en|3|yyn|illness|She fainted for a second after standing in the sun, she is fully fine and talking now
+en|3|yyn|injury|Burnt two fingers on the iron, small blister
+en|3|yyn|illness|Dengue report is positive, platelets are okay, he needs to be checked
+en|3|yyn|illness|Not unconscious, no chest pain, just very tired and shivering with fever
+en|4|yyn|transfer|Need to take my father home from hospital after his operation, he is stable
+en|4|yyn|transfer|Monthly dialysis visit on Tuesday at ten
+en|4|yyn|transfer|Shifting patient to the hospital near our house, doctor has approved it
+en|4|yyn|transfer|Wheelchair patient needs a ride for an X-ray appointment
+en|4|yyn|transfer|Physiotherapy appointment, she cannot sit in a car
+en|4|yyn|transfer|Bringing grandmother back from the eye hospital
+en|4|yyn|transfer|Chemotherapy session tomorrow morning, please book
+en|4|yyn|transfer|Plaster removal appointment, he had a leg fracture last month
+en|4|yyn|transfer|Regular check up after her heart surgery in March, no problem now
+en|4|yyn|transfer|Moving him from the nursing home to the rehabilitation centre
+en|4|yyn|transfer|Blood test at the lab, he is bedridden
+en|4|yyn|transfer|Discharge at 4 pm, need a stretcher because there is no lift
+hi|1|yyn|illness|पिताजी अचानक गिर गए और कोई जवाब नहीं दे रहे हैं
+hi|1|y?n|illness|उनकी साँस रुक रही है और होंठ नीले पड़ गए हैं
+hi|1|yyn|injury|बच्चा पानी की टंकी में गिर गया था, साँस नहीं ले रहा
+hi|1|yyn|accident|ट्रक ने टक्कर मार दी, आदमी सड़क पर बेहोश पड़ा है
+hi|1|yyn|illness|गले में सिक्का फँस गया है, बच्चा रो भी नहीं पा रहा
+hi|1|yyn|chest_pain|सीने में तेज दर्द था, अब वो गिर पड़े और नब्ज नहीं मिल रही
+hi|1|yyn|illness|दवा से एलर्जी हो गई, गला सूज गया है और साँस नहीं आ रही
+hi|1|yyy|injury|जाँघ से खून की धार निकल रही है और वो पीला पड़ता जा रहा है
+hi|1|yyn|illness|दस मिनट से दौरा पड़ रहा है, रुक ही नहीं रहा
+hi|1|yyn|illness|उसने नींद की बहुत सारी गोलियाँ खा लीं, उठ नहीं रहा
+hi|1|yyn|injury|बिजली का करंट लगा है, वो हिल नहीं रहा
+hi|1|yyn|illness|शुगर की मरीज हैं, फर्श पर मिलीं, बस कराह रही हैं, होश में नहीं
+hi|1|yyn|accident|गाड़ी पलट गई, ड्राइवर फँसा है और अब बोलना बंद कर दिया है
+hi|1|yyn|illness|दादाजी को हिला रहे हैं पर वो आँखें नहीं खोल रहे
+hi|1|y?n|illness|दमे का दौरा है, इनहेलर काम नहीं कर रहा, बोल भी नहीं पा रही
+hi|1|yyn|injury|तीसरी मंजिल से गिर गया, अजीब तरह से साँस ले रहा है और जवाब नहीं देता
+hi|1|yyn|illness|नवजात बच्चा ढीला पड़ गया है और नीला हो रहा है
+hi|1|yyy|injury|पेट में चाकू लगा है, बहुत खून बह रहा है, बार बार बेहोश हो रहा है
+hi|2|yyn|illness|माँ का मुँह एक तरफ टेढ़ा हो गया है और बोली लड़खड़ा रही है
+hi|2|yyn|illness|दादाजी का बायाँ हाथ अचानक उठ नहीं रहा, उलझन में हैं
+hi|2|yyn|chest_pain|सीने में जकड़न है, दर्द बाएँ हाथ तक जा रहा है और पसीना आ रहा है
+hi|2|yyn|illness|छाती पर बहुत भारीपन है जैसे किसी ने पत्थर रख दिया हो
+hi|2|yy?|injury|काँच से कलाई गहरी कट गई, तौलिया खून से भीग गया है
+hi|2|yyn|accident|दो गाड़ियों की टक्कर हुई है, सब होश में हैं पर एक औरत की गर्दन में बहुत दर्द है
+hi|2|yyn|injury|मम्मी पर खौलता तेल गिर गया, हाथ और छाती पर बड़े छाले हैं
+hi|2|yyn|illness|खून की उल्टी हो रही है, दो बार हो चुकी है
+hi|2|yyn|illness|आठवाँ महीना चल रहा है और बहुत खून जा रहा है
+hi|2|yyn|injury|गिरने से पैर की हड्डी बाहर निकल आई है
+hi|2|yyn|illness|बेटे को दो मिनट दौरा पड़ा, अब रुक गया है पर बहुत सुस्त है
+hi|2|yyn|illness|गलती से फिनाइल पी लिया है, मुँह जल रहा है
+hi|2|yyn|injury|सीढ़ियों से सिर के बल गिरा, अब बार बार उल्टी कर रहा है
+hi|2|yyn|illness|खेत में साँप ने काट लिया, पैर तेजी से सूज रहा है
+hi|2|yyn|illness|दो महीने के बच्चे को बहुत तेज बुखार है, दूध नहीं पी रहा
+hi|2|yyn|illness|अचानक बहुत भयानक सिरदर्द और गर्दन अकड़ गई है
+hi|2|yyn|accident|स्कूटर फिसल गया, पेट में बहुत दर्द है और पेट सख्त हो गया है
+hi|2|yyn|illness|लेटने पर साँस फूलती है और पैरों में सूजन है
+hi|2|yyn|injury|मशीन में उँगली कट कर अलग हो गई, बर्फ में रखी है
+hi|2|yyn|illness|हर दो मिनट में प्रसव पीड़ा हो रही है, पानी टूट गया है
+hi|3|yyn|injury|शायद कलाई टूट गई है, सूजन है और मुड़ नहीं रही
+hi|3|yyn|illness|तीन दिन से तेज बुखार और बदन दर्द
+hi|3|yyn|injury|फुटबॉल खेलते हुए टखना मुड़ गया, चल नहीं पा रहा
+hi|3|yyn|illness|कल रात से पेट दर्द और दस्त
+hi|3|yyn|injury|सब्जी काटते हुए उँगली कट गई, खून बंद हो गया है पर टाँके लग सकते हैं
+hi|3|yyn|illness|बाहर का खाना खाकर दो बार उल्टी हुई, कमजोरी है
+hi|3|yyn|illness|कमर अकड़ गई है, दर्द से बिस्तर से उठ नहीं पा रही
+hi|3|yyn|injury|बच्चा साइकिल से गिरा, घुटने छिल गए, सिर में चोट नहीं है
+hi|3|yyn|illness|पथरी का दर्द फिर से हो रहा है, पिछले साल जैसा
+hi|3|yyn|illness|माइग्रेन है, रोशनी से आँखों में तकलीफ, अक्सर होता है
+hi|3|yyn|injury|कुत्ते ने हाथ पर काटा, छोटा घाव है, साबुन से धो लिया
+hi|3|yyn|illness|खड़े होने पर चक्कर आता है, आज कुछ खाया नहीं
+hi|3|yyn|illness|पूरे शरीर पर दाने और खुजली है, साँस ठीक है
+hi|3|yyn|injury|पैर के अँगूठे पर ईंट गिर गई, नाखून काला हो गया
+hi|3|yyn|illness|बूढ़ी माँ कमजोर हैं और कल से खाना नहीं खा रहीं
+hi|3|yyn|illness|छह साल की बेटी के कान में दर्द और बुखार
+hi|3|yyn|injury|कंधा उतर गया है, पहले भी हो चुका है
+hi|3|yyn|illness|पेशाब में जलन और थोड़ा बुखार
+hi|3|yyn|illness|धूप में खड़े खड़े एक पल को चक्कर आ गया था, अब बिल्कुल ठीक है और बात कर रही है
+hi|3|yyn|injury|प्रेस से दो उँगलियाँ जल गईं, छोटा छाला है
+hi|3|yyn|illness|डेंगू की रिपोर्ट पॉजिटिव है, प्लेटलेट ठीक हैं, दिखाना है
+hi|3|yyn|illness|बेहोश नहीं हैं, सीने में दर्द भी नहीं, बस बुखार से काँप रहे हैं
+hi|4|yyn|transfer|ऑपरेशन के बाद पिताजी को अस्पताल से घर लाना है, हालत ठीक है
+hi|4|yyn|transfer|मंगलवार को दस बजे डायलिसिस के लिए जाना है
+hi|4|yyn|transfer|मरीज को घर के पास वाले अस्पताल में ले जाना है, डॉक्टर ने मंजूरी दे दी है
+hi|4|yyn|transfer|व्हीलचेयर वाले मरीज को एक्स-रे के लिए ले जाना है
+hi|4|yyn|transfer|फिजियोथेरेपी के लिए जाना है, कार में बैठ नहीं सकतीं
+hi|4|yyn|transfer|दादी को आँखों के अस्पताल से वापस लाना है
+hi|4|yyn|transfer|कल सुबह कीमोथेरेपी है, बुक कर दीजिए
+hi|4|yyn|transfer|प्लास्टर कटवाना है, पिछले महीने पैर टूटा था
+hi|4|yyn|transfer|मार्च में दिल का ऑपरेशन हुआ था, नियमित जाँच है, अभी कोई दिक्कत नहीं
+hi|4|yyn|transfer|नर्सिंग होम से पुनर्वास केंद्र ले जाना है
+hi|4|yyn|transfer|लैब में खून की जाँच करानी है, बिस्तर पर ही रहते हैं
+hi|4|yyn|transfer|शाम चार बजे छुट्टी मिलेगी, लिफ्ट नहीं है इसलिए स्ट्रेचर चाहिए
+hinglish|1|yyn|illness|Papa achanak gir gaye aur koi jawab nahi de rahe
+hinglish|1|y?n|illness|Uski saans ruk rahi hai, honth neele ho gaye hain
+hinglish|1|yyn|injury|Swimming pool se nikala hai, saans nahi le raha
+hinglish|1|yyn|accident|Truck ne maara, banda road pe behosh pada hai jaldi bhejo
+hinglish|1|yyn|illness|Bachche ke gale mein kuch phas gaya, ro bhi nahi pa raha
+hinglish|1|yyn|chest_pain|Chest pain tha, ab woh gir gaye aur pulse nahi mil rahi
+hinglish|1|yyn|illness|Medicine se allergy ho gayi, gala band ho raha hai, saans nahi aa rahi
+hinglish|1|yyy|injury|Jaangh se khoon ki dhaar nikal rahi hai aur wo pila pad raha hai
+hinglish|1|yyn|illness|Das minute se daura pad raha hai, ruk nahi raha
+hinglish|1|yyn|illness|Usne bahut saari neend ki goliyan kha li, uth nahi raha
+hinglish|1|yyn|injury|Current lag gaya geyser se, hil nahi raha bilkul
+hinglish|1|yyn|illness|Sugar patient hai, floor pe mili, sirf karah rahi hai, hosh nahi hai
+hinglish|1|yyn|accident|Gaadi palat gayi, driver phasa hai aur ab bol nahi raha
+hinglish|1|yyn|illness|Dadaji ko hila rahe hain par aankhen nahi khol rahe
+hinglish|1|y?n|illness|Asthma attack hai, inhaler kaam nahi kar raha, bol bhi nahi pa rahi
+hinglish|1|yyn|injury|Third floor se gira, ajeeb saans le raha hai, response nahi hai
+hinglish|1|yyn|illness|Newborn baby dheela pad gaya hai aur neela ho raha hai
+hinglish|1|yyy|injury|Pet mein chaku laga hai, bahut khoon, baar baar behosh ho raha hai
+hinglish|2|yyn|illness|Mummy ka muh ek side tedha ho gaya aur theek se bol nahi pa rahi
+hinglish|2|yyn|illness|Dadaji ka left haath achanak uth nahi raha, confused lag rahe hain
+hinglish|2|yyn|chest_pain|Seene mein jakdan hai, dard left arm tak ja raha hai, paseena aa raha
+hinglish|2|yyn|illness|Chhati pe bahut bhaari lag raha hai jaise pathar rakha ho
+hinglish|2|yy?|injury|Kaanch se kalai gehri kat gayi, towel khoon se bheeg gaya
+hinglish|2|yyn|accident|Do gaadi takra gayi, sab hosh mein hain par ek aunty ki neck mein bahut dard hai
+hinglish|2|yyn|injury|Mummy pe ubalta tel gir gaya, haath aur chest pe bade chhale hain
+hinglish|2|yyn|illness|Khoon ki ulti ho rahi hai, do baar ho chuki
+hinglish|2|yyn|illness|8 months pregnant hoon aur bahut bleeding ho rahi hai
+hinglish|2|yyn|injury|Girne se pair ki haddi bahar aa gayi hai
+hinglish|2|yyn|illness|Bete ko do minute fits aaye, ab ruk gaya par bahut sust hai
+hinglish|2|yyn|illness|Galti se phenyl pee liya, muh jal raha hai
+hinglish|2|yyn|injury|Seedhi se sir ke bal gira, ab baar baar ulti kar raha hai
+hinglish|2|yyn|illness|Khet mein saanp ne kaat liya, pair fast sooj raha hai
+hinglish|2|yyn|illness|2 mahine ke baby ko bahut tez bukhar hai, doodh nahi pee raha
+hinglish|2|yyn|illness|Achanak bahut bhayanak sir dard, gardan akad gayi hai
+hinglish|2|yyn|accident|Scooty slip ho gayi speed mein, pet hard ho gaya hai aur bahut dard hai
+hinglish|2|yyn|illness|Letne pe saans phoolti hai aur pairon mein sujan hai
+hinglish|2|yyn|injury|Machine mein ungli kat ke alag ho gayi, ice mein rakhi hai
+hinglish|2|yyn|illness|Har do minute mein labour pain aa raha, water break ho gaya
+hinglish|3|yyn|injury|Lagta hai wrist fracture hai, sujan hai aur mud nahi rahi
+hinglish|3|yyn|illness|Teen din se tez bukhar aur body pain
+hinglish|3|yyn|injury|Football khelte hue ankle mud gaya, chal nahi pa raha
+hinglish|3|yyn|illness|Kal raat se pet dard aur loose motion
+hinglish|3|yyn|injury|Sabzi kaat te hue ungli kat gayi, khoon band ho gaya, stitches lag sakte hain
+hinglish|3|yyn|illness|Bahar ka khana khaya, do baar ulti hui, weakness hai
+hinglish|3|yyn|illness|Kamar akad gayi, dard se bed se uth nahi pa rahi
+hinglish|3|yyn|injury|Bachcha cycle se gira, ghutne chhil gaye, sir pe chot nahi hai
+hinglish|3|yyn|illness|Pathri ka dard fir se, last year jaisa
+hinglish|3|yyn|illness|Migraine hai, light se problem, aksar hota hai
+hinglish|3|yyn|injury|Kutte ne haath pe kaata, chhota ghaav hai, sabun se dho liya
+hinglish|3|yyn|illness|Khade hone pe chakkar aata hai, aaj kuch khaya nahi
+hinglish|3|yyn|illness|Poore body pe daane aur khujli, saans theek hai
+hinglish|3|yyn|injury|Pair ke angoothe pe eent gir gayi, nakhun kala ho gaya
+hinglish|3|yyn|illness|Budhi maa kamzor hain, kal se khana nahi kha rahi
+hinglish|3|yyn|illness|6 saal ki beti ke kaan mein dard aur fever
+hinglish|3|yyn|injury|Kandha utar gaya hai, pehle bhi ho chuka hai
+hinglish|3|yyn|illness|Urine mein jalan aur thoda fever
+hinglish|3|yyn|illness|Dhoop mein ek second ke liye chakkar aaya tha, ab bilkul theek hai baat kar rahi hai
+hinglish|3|yyn|injury|Press se do ungliyan jal gayi, chhota chhala hai
+hinglish|3|yyn|illness|Dengue positive hai, platelets theek hain, dikhana hai
+hinglish|3|yyn|illness|Behosh nahi hain, chest pain bhi nahi, bas bukhar se kaanp rahe hain
+hinglish|4|yyn|transfer|Operation ke baad papa ko hospital se ghar lana hai, condition theek hai
+hinglish|4|yyn|transfer|Tuesday ko 10 baje dialysis ke liye jana hai
+hinglish|4|yyn|transfer|Patient ko ghar ke paas wale hospital shift karna hai, doctor ne approve kiya
+hinglish|4|yyn|transfer|Wheelchair patient ko X-ray ke liye le jana hai
+hinglish|4|yyn|transfer|Physiotherapy ke liye jana hai, car mein baith nahi sakti
+hinglish|4|yyn|transfer|Dadi ko eye hospital se wapas lana hai
+hinglish|4|yyn|transfer|Kal subah chemotherapy hai, book kar dijiye
+hinglish|4|yyn|transfer|Plaster katwana hai, last month pair toota tha
+hinglish|4|yyn|transfer|March mein heart ka operation hua tha, regular checkup hai, abhi koi problem nahi
+hinglish|4|yyn|transfer|Nursing home se rehab centre le jana hai
+hinglish|4|yyn|transfer|Lab mein blood test hai, bed pe hi rehte hain
+hinglish|4|yyn|transfer|4 baje discharge hai, lift nahi hai toh stretcher chahiye
