@@ -24,6 +24,7 @@ from app.core.logging import configure_logging
 from app.dispatch.travel import Point, estimate
 from app.incidents.domain import Kind
 from app.seed import STAFF
+from app.triage.evaluate import cases
 
 log = logging.getLogger("app.demo")
 API = os.environ.get("API_URL", "http://api:8000") + "/api/v1"
@@ -177,13 +178,18 @@ class Calls(Person):
             await asyncio.sleep(chance.uniform(0.5, 1.5) * SECONDS_BETWEEN_CALLS)
 
     async def call(self, place: Point, kind: Kind | None = None) -> None:
+        note = None
+        if kind is None:  # what they write often says more than the answers they press
+            invented = chance.choice(cases())
+            kind, note = invented.kind, invented.text
         body = {
             "latitude": place[0],
             "longitude": place[1],
             "awake": chance.choices(["yes", "no"], [6, 1])[0],
             "breathing": "yes",
             "bleeding": chance.choices(["no", "yes"], [5, 1])[0],
-            "kind": kind or chance.choice(list(Kind)),
+            "kind": kind,
+            "note": note,
         }
         await self.ask("POST", "/incidents", body, **{"Idempotency-Key": uuid.uuid4().hex})
 
