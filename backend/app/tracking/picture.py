@@ -3,6 +3,7 @@
 from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import UTC, datetime
+from typing import Any
 
 from pydantic import BaseModel, ConfigDict
 from sqlalchemy import select, text
@@ -20,6 +21,29 @@ from app.tracking.positions import Fix
 FINISHED = (TripStatus.COMPLETED, TripStatus.CANCELLED)
 # A unit that has been silent this long is shown as out of contact, not as moving.
 QUIET_AFTER_SECONDS = 30
+# Only what is shown, as plain rows. Loading whole objects is slower, and for each
+# incident it also decrypted a medical note that nobody here may see.
+INCIDENT = (
+    Incident.id,
+    Incident.caller_id,
+    Incident.severity,
+    Incident.kind,
+    Incident.status,
+    Incident.latitude,
+    Incident.longitude,
+    Incident.waiting_since,
+    Incident.created_at,
+    Incident.patient_aboard,
+)
+UNIT = (
+    Ambulance.id,
+    Ambulance.registration,
+    Ambulance.equipment,
+    Ambulance.status,
+    Ambulance.latitude,
+    Ambulance.longitude,
+    Ambulance.last_seen_at,
+)
 
 
 class LiveUnit(BaseModel):
@@ -103,7 +127,7 @@ async def take(session: AsyncSession, fixes: Mapping[int, Fix], etas: Mapping[in
     now = datetime.now(UTC)
     trips = (
         await session.execute(
-            select(Incident, Assignment.ambulance_id, BedHold.hospital_id)
+            select(*INCIDENT, Assignment.ambulance_id, BedHold.hospital_id)
             .outerjoin(
                 Assignment,
                 (Assignment.incident_id == Incident.id) & Assignment.status.in_(ACTIVE),
@@ -117,8 +141,8 @@ async def take(session: AsyncSession, fixes: Mapping[int, Fix], etas: Mapping[in
         )
     ).all()
     units = (
-        await session.scalars(
-            select(Ambulance).where(
+        await session.execute(
+            select(*UNIT).where(
                 Ambulance.status != UnitStatus.OFFLINE, Ambulance.latitude.is_not(None)
             )
         )
@@ -130,9 +154,9 @@ async def take(session: AsyncSession, fixes: Mapping[int, Fix], etas: Mapping[in
 
     names = {unit.id: unit.registration for unit in units}
     places = {hospital.id: hospital.name for hospital in hospitals}
-    on_trip = {unit_id: incident.id for incident, unit_id, _ in trips if unit_id}
+    on_trip = {unit_id: incident.id for incident in trips if (unit_id := incident.ambulance_id)}
 
-    def show_unit(unit: Ambulance) -> LiveUnit:
+    def show_unit(unit: Any) -> LiveUnit:
         assert unit.latitude is not None and unit.longitude is not None and unit.last_seen_at  # noqa: S101
         fix = fixes.get(unit.id)
         if fix is None or fix.at < unit.last_seen_at:
@@ -163,13 +187,13 @@ async def take(session: AsyncSession, fixes: Mapping[int, Fix], etas: Mapping[in
                 waiting_since=incident.waiting_since,
                 created_at=incident.created_at,
                 patient_aboard=incident.patient_aboard,
-                unit_id=unit_id,
-                unit=names.get(unit_id) if unit_id else None,
-                hospital_id=hospital_id,
-                hospital=places.get(hospital_id) if hospital_id else None,
+                unit_id=incident.ambulance_id,
+                unit=names.get(incident.ambulance_id),
+                hospital_id=incident.hospital_id,
+                hospital=places.get(incident.hospital_id),
                 eta_seconds=round(etas[incident.id]) if incident.id in etas else None,
             )
-            for incident, unit_id, hospital_id in trips
+            for incident in trips
         ],
         hospitals=[
             LiveHospital(id=h.id, name=h.name, latitude=h.latitude, longitude=h.longitude)
@@ -177,4 +201,4 @@ async def take(session: AsyncSession, fixes: Mapping[int, Fix], etas: Mapping[in
         ],
         alerts=[LiveAlert.model_validate(alert) for alert in alerts],
     )
-    return City(picture, {incident.id: incident.caller_id for incident, _, _ in trips})
+    return City(picture, {incident.id: incident.caller_id for incident in trips})

@@ -13,7 +13,7 @@ from dataclasses import asdict, dataclass, field
 from datetime import UTC, datetime, timedelta
 from enum import Enum, auto
 
-from sqlalchemy import func, select, update
+from sqlalchemy import exists, select, update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.core.config import Settings
@@ -30,7 +30,7 @@ from app.dispatch.matching import (
     queue_order,
     why_not,
 )
-from app.dispatch.models import Assignment, BedHold, DispatchDecision
+from app.dispatch.models import Assignment, BedHold, DispatchDecision, HoldStatus
 from app.dispatch.release import held_bed, lock_incident
 from app.dispatch.travel import TravelTimes
 from app.events.outbox import emit
@@ -67,10 +67,19 @@ class Outcome(Enum):
 
 
 @dataclass(frozen=True)
+class Found:
+    incident: Incident
+    units: list[repository.NearbyUnit]
+    hospitals: list[repository.NearbyHospital]
+    first: bool
+
+
+@dataclass(frozen=True)
 class Search:
     incident: Incident
     candidates: list[Candidate]
     hospitals: list[repository.NearbyHospital]  # best first
+    first: bool  # no unit has been asked for this case before
     seconds: float
 
 
@@ -103,19 +112,32 @@ class Booker:
     def seen_since(self) -> datetime:
         return datetime.now(UTC) - timedelta(seconds=self.settings.position_max_age_seconds)
 
-    async def search(
-        self, incident_id: int, at_least: int = 0
-    ) -> tuple[Incident, list[repository.NearbyUnit]] | None:
+    async def search(self, incident_id: int, at_least: int = 0) -> Found | None:
+        """Everything the choice needs, read in one short transaction."""
         async with self.sessions() as session:
-            incident = await session.get(Incident, incident_id)
-            if incident is None or incident.status != TripStatus.REQUESTED:
+            row = (
+                await session.execute(
+                    select(
+                        Incident,
+                        exists().where(Assignment.incident_id == Incident.id),
+                        exists().where(
+                            BedHold.incident_id == Incident.id, BedHold.status == HoldStatus.HELD
+                        ),
+                    ).where(Incident.id == incident_id, Incident.status == TripStatus.REQUESTED)
+                )
+            ).one_or_none()
+            if row is None:
                 return None
+            incident, asked_before, has_bed = row
             waited = (datetime.now(UTC) - incident.waiting_since).total_seconds()
             # After a long wait, ask again the drivers who said no earlier.
             ask_again = waited > self.settings.alert_no_unit_seconds
-            return incident, await repository.nearby_units(
+            units = await repository.nearby_units(
                 session, incident, self.seen_since(), ask_again, at_least
             )
+            # A bed kept from an earlier unit is still theirs: the patient has not moved.
+            hospitals = [] if has_bed or not units else await self.free_beds(session, incident)
+        return Found(incident, units, hospitals, first=not asked_before)
 
     async def find_unit(self, incident_id: int) -> Outcome:
         result = (await self.serve([incident_id]))[incident_id]
@@ -143,19 +165,20 @@ class Booker:
 
         async def look(incident_id: int) -> Search | Outcome:
             started = time.perf_counter()
-            found = await self.search(incident_id, at_least=len(incident_ids))
+            found = await self.search(incident_id, len(incident_ids) if surge else 0)
             if found is None:
                 return Outcome.NOT_WAITING
-            incident, units = found
-            if not units:
+            incident = found.incident
+            if not found.units:
                 return Outcome.NO_UNIT
             # Traced only now: a case that waits an hour must not leave thousands of traces.
             with tracer.start_as_current_span(
                 "ask for road times", continue_trace(incident.traceparent)
             ):
-                candidates = await self.measure(incident, units)
-            hospitals = await self.rank_hospitals(incident)
-            return Search(incident, candidates, hospitals, time.perf_counter() - started)
+                candidates = await self.measure(incident, found.units)
+                hospitals = await self.rank_hospitals(incident, found.hospitals)
+            seconds = time.perf_counter() - started
+            return Search(incident, candidates, hospitals, found.first, seconds)
 
         looked = await asyncio.gather(*(in_turn(look(one)) for one in incident_ids))
         results: dict[int, Outcome | Exception] = {}
@@ -202,7 +225,7 @@ class Booker:
         ) as span:
             span.set_attribute("incident.id", incident.id)
             started = time.perf_counter()
-            outcome = await self._book_choice(incident, choice, hospitals)
+            outcome = await self._book_choice(search, choice, hospitals)
             span.set_attribute("outcome", outcome.name.lower())
             seconds = search.seconds + time.perf_counter() - started
             booking_seconds.record(seconds, {"outcome": outcome.name.lower()})
@@ -219,28 +242,31 @@ class Booker:
         ]
 
     async def _book_choice(
-        self, incident: Incident, choice: Choice, hospitals: Sequence[int]
+        self, search: Search, choice: Choice, hospitals: Sequence[int]
     ) -> Outcome:
+        incident = search.incident
         with tracer.start_as_current_span("booking transaction"):
             async with self.sessions() as session:
                 outcome, driver_id = await self._book(session, incident.id, choice, hospitals)
-                first = outcome == Outcome.OFFERED and await is_first_offer(session, incident.id)
                 await session.commit()
-        if first:
+        if outcome == Outcome.OFFERED and search.first:
             delay = (datetime.now(UTC) - incident.created_at).total_seconds()
             first_offer_seconds.record(delay, {"severity": str(incident.severity)})
         await self.live.trip_changed(driver_id)
         return outcome
 
-    async def rank_hospitals(self, incident: Incident) -> list[repository.NearbyHospital]:
-        """Hospitals with a free bed: right specialty first, then shortest road time.
-        None if the patient already has a bed, from an earlier unit."""
+    async def free_beds(
+        self, session: AsyncSession, incident: Incident
+    ) -> list[repository.NearbyHospital]:
         place = (incident.latitude, incident.longitude)
         specialty = specialty_needed(Kind(incident.kind))
-        async with self.sessions() as session:
-            if await held_bed(session, incident.id):
-                return []
-            found = await repository.nearby_hospitals(session, incident.bed_type, specialty, place)
+        return await repository.nearby_hospitals(session, incident.bed_type, specialty, place)
+
+    async def rank_hospitals(
+        self, incident: Incident, found: Sequence[repository.NearbyHospital]
+    ) -> list[repository.NearbyHospital]:
+        """Right specialty first, then shortest road time."""
+        place = (incident.latitude, incident.longitude)
         times = await self.travel.from_one(place, [(h.latitude, h.longitude) for h in found])
         ranked = sorted(
             zip(found, times, strict=True), key=lambda pair: (not pair[0].has_specialty, pair[1])
@@ -305,8 +331,8 @@ class Booker:
             )
         )
         emit(session, incident, EventType.OFFER_CREATED, unit=unit.registration)
-        await session.flush()
-        await hold_bed(session, incident, hospitals)  # with no free bed the unit still goes
+        with session.no_autoflush:  # everything above is saved together with the bed
+            await hold_bed(session, incident, hospitals)  # with no free bed the unit still goes
         return Outcome.OFFERED, unit.driver_id
 
     async def find_bed(self, incident_id: int) -> bool:
@@ -315,7 +341,8 @@ class Booker:
             incident = await session.get(Incident, incident_id)
             if incident is None:
                 return False
-        hospitals = await self.rank_hospitals(incident)
+            found = await self.free_beds(session, incident)
+        hospitals = await self.rank_hospitals(incident, found)
         if not hospitals:
             return False
         async with self.sessions() as session:
@@ -346,13 +373,6 @@ def share_beds(searches: Sequence[Search]) -> dict[int, list[int]]:
 def waiting_now(incident: Incident) -> WaitingIncident:
     waited = (datetime.now(UTC) - incident.created_at).total_seconds()
     return WaitingIncident(incident.id, Severity(incident.severity), waited)
-
-
-async def is_first_offer(session: AsyncSession, incident_id: int) -> bool:
-    made = await session.scalar(
-        select(func.count()).select_from(Assignment).where(Assignment.incident_id == incident_id)
-    )
-    return made == 1
 
 
 async def hold_bed(session: AsyncSession, incident: Incident, hospitals: Sequence[int]) -> bool:

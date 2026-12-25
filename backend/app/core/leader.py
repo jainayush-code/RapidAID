@@ -6,6 +6,7 @@ dies, and a waiting copy takes over.
 
 import asyncio
 import logging
+import time
 from collections.abc import Awaitable, Callable
 
 from sqlalchemy import func, select, text
@@ -27,9 +28,11 @@ async def lead(
         log.info("this copy is now active")
         try:
             while True:
+                started = time.monotonic()
                 await connection.execute(text("SELECT 1"))  # still connected, so still leading
                 await work()
-                await asyncio.sleep(interval)
+                # A steady beat: when there is a lot to do, the next turn starts almost at once.
+                await asyncio.sleep(max(0.01, interval - (time.monotonic() - started)))
         finally:
             # Do not return a connection that holds the lock to the pool.
             await connection.invalidate()
