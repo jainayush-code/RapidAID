@@ -50,7 +50,14 @@ export const options = {
       maxVUs: 300,
       exec: "sos",
     },
-    map: { executor: "per-vu-iterations", vus: 5, iterations: 1, maxDuration: "3m", exec: "map" },
+    map: {
+      executor: "per-vu-iterations",
+      vus: 5,
+      iterations: 1,
+      startTime: `${WARM_UP}s`, // 3,200 phones connecting at once is not a normal minute
+      maxDuration: "3m",
+      exec: "map",
+    },
   },
   thresholds: {
     sos_time: ["p(95)<200"],
@@ -168,7 +175,7 @@ export function map() {
   const socket = new WebSocket(`${LIVE}/live`);
   socket.onopen = () => {
     socket.send(JSON.stringify({ token }));
-    setTimeout(() => socket.close(), (WARM_UP + SECONDS) * 1000);
+    setTimeout(() => socket.close(), SECONDS * 1000);
   };
   let last = null;
   socket.onmessage = (event) => {
