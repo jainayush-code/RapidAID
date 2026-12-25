@@ -1,0 +1,24 @@
+# Adds traces, metrics, dashboards and alerts. Needs about 1 GB more memory:
+#   docker compose -f docker-compose.yml -f docker-compose.monitoring.yml up --build
+# Grafana is then at http://localhost:3000, with no sign-in on this computer.
+x-send: &send
+  environment: { OTEL_URL: "http://monitoring:4318" }
+
+services:
+  monitoring:
+    image: grafana/otel-lgtm:0.44.0
+    environment:
+      # Only what this project uses; the rest of the image stays off to save memory.
+      GF_PATHS_PROVISIONING: /otel-lgtm/grafana/conf/provisioning
+    ports: ["127.0.0.1:${GRAFANA_PORT:-3000}:3000"]
+    volumes:
+      - ./infra/monitoring/dashboards.yaml:/otel-lgtm/grafana/conf/provisioning/dashboards/rapidaid.yaml:ro
+      - ./infra/monitoring/rapidaid.json:/rapidaid/rapidaid.json:ro
+      - ./infra/monitoring/alerts.yaml:/otel-lgtm/grafana/conf/provisioning/alerting/rapidaid.yaml:ro
+
+  api: *send
+  dispatcher: *send
+  tracking: *send
+  relay: *send
+  notifications: *send
+  analytics: *send

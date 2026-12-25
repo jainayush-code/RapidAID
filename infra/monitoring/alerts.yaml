@@ -1,0 +1,68 @@
+apiVersion: 1
+groups:
+  - orgId: 1
+    name: rapidaid
+    folder: RapidAid
+    interval: 10s
+    rules:
+      - uid: p1-waiting
+        title: A P1 case has no driver
+        condition: over
+        for: 30s
+        # No number at all means the dispatcher has stopped, which is worse than a long wait.
+        noDataState: Alerting
+        execErrState: Alerting
+        annotations:
+          summary: The oldest P1 has waited over a minute, or the dispatcher program has stopped.
+        data:
+          - refId: value
+            relativeTimeRange: { from: 300, to: 0 }
+            datasourceUid: prometheus
+            model: { refId: value, instant: true, expr: 'max(rapidaid_oldest_wait_seconds{severity="1"})' }
+          - refId: over
+            datasourceUid: __expr__
+            model:
+              refId: over
+              type: threshold
+              expression: value
+              conditions: [{ evaluator: { type: gt, params: [60] } }]
+      - uid: outbox-growing
+        title: Events are not reaching Kafka
+        condition: over
+        for: 30s
+        noDataState: OK
+        execErrState: Alerting
+        annotations:
+          summary: Trips continue, but notifications are late. Check Kafka and the relay.
+        data:
+          - refId: value
+            relativeTimeRange: { from: 300, to: 0 }
+            datasourceUid: prometheus
+            model: { refId: value, instant: true, expr: 'max(rapidaid_outbox_age_seconds)' }
+          - refId: over
+            datasourceUid: __expr__
+            model:
+              refId: over
+              type: threshold
+              expression: value
+              conditions: [{ evaluator: { type: gt, params: [60] } }]
+      - uid: dead-letters
+        title: An event was set aside
+        condition: over
+        for: 0s
+        noDataState: OK
+        execErrState: Alerting
+        annotations:
+          summary: Look for "event set aside" in the logs, fix the cause, then run app.events.redrive.
+        data:
+          - refId: value
+            relativeTimeRange: { from: 300, to: 0 }
+            datasourceUid: prometheus
+            model: { refId: value, instant: true, expr: 'sum(increase(rapidaid_dead_letters_total[10m]))' }
+          - refId: over
+            datasourceUid: __expr__
+            model:
+              refId: over
+              type: threshold
+              expression: value
+              conditions: [{ evaluator: { type: gt, params: [0] } }]

@@ -1,0 +1,5 @@
+apiVersion: 1
+providers:
+  - name: rapidaid
+    folder: RapidAid
+    options: { path: /rapidaid }
