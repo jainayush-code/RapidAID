@@ -830,6 +830,53 @@
         }
       }
     },
+    "/api/v1/city/mode": {
+      "put": {
+        "tags": [
+          "dispatch"
+        ],
+        "summary": "Change Mode",
+        "description": "Surge mode matches the whole queue together. It applies from the next round.",
+        "operationId": "change_mode_api_v1_city_mode_put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Mode"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Mode"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ]
+      }
+    },
     "/api/v1/alerts/{alert_id}/acknowledge": {
       "post": {
         "tags": [
@@ -1320,6 +1367,91 @@
         }
       }
     },
+    "/api/v1/simulations/day": {
+      "get": {
+        "tags": [
+          "simulator"
+        ],
+        "summary": "Simulate Day",
+        "operationId": "simulate_day_api_v1_simulations_day_get",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "scenario",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Scenario"
+            }
+          },
+          {
+            "name": "seed",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 9999,
+              "minimum": 1,
+              "default": 1,
+              "title": "Seed"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SimulatedDay"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/simulations/published": {
+      "get": {
+        "tags": [
+          "simulator"
+        ],
+        "summary": "Published",
+        "description": "All strategies over 50 days, from the file that app.simulation.compare writes.",
+        "operationId": "published_api_v1_simulations_published_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Published"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ]
+      }
+    },
     "/api/v1/admin/users": {
       "get": {
         "tags": [
@@ -1776,6 +1908,30 @@
         ],
         "title": "Beds"
       },
+      "Change": {
+        "properties": {
+          "mean": {
+            "type": "number",
+            "title": "Mean"
+          },
+          "low": {
+            "type": "number",
+            "title": "Low"
+          },
+          "high": {
+            "type": "number",
+            "title": "High"
+          }
+        },
+        "type": "object",
+        "required": [
+          "mean",
+          "low",
+          "high"
+        ],
+        "title": "Change",
+        "description": "Difference from nearest-first on the same day, with a 95% confidence interval."
+      },
       "Considered": {
         "properties": {
           "unit": {
@@ -1802,6 +1958,30 @@
           "note"
         ],
         "title": "Considered"
+      },
+      "DayResult": {
+        "properties": {
+          "strategy": {
+            "$ref": "#/components/schemas/StrategyName"
+          },
+          "summary": {
+            "$ref": "#/components/schemas/Summary"
+          },
+          "reached": {
+            "items": {
+              "type": "number"
+            },
+            "type": "array",
+            "title": "Reached"
+          }
+        },
+        "type": "object",
+        "required": [
+          "strategy",
+          "summary",
+          "reached"
+        ],
+        "title": "DayResult"
       },
       "DecisionOut": {
         "properties": {
@@ -2300,6 +2480,10 @@
             "format": "date-time",
             "title": "At"
           },
+          "surge": {
+            "type": "boolean",
+            "title": "Surge"
+          },
           "units": {
             "items": {
               "$ref": "#/components/schemas/LiveUnit"
@@ -2332,6 +2516,7 @@
         "type": "object",
         "required": [
           "at",
+          "surge",
           "units",
           "incidents",
           "hospitals",
@@ -2392,6 +2577,19 @@
           "incident_id"
         ],
         "title": "LiveUnit"
+      },
+      "Mode": {
+        "properties": {
+          "surge": {
+            "type": "boolean",
+            "title": "Surge"
+          }
+        },
+        "type": "object",
+        "required": [
+          "surge"
+        ],
+        "title": "Mode"
       },
       "NewHospital": {
         "properties": {
@@ -2581,6 +2779,27 @@
         ],
         "title": "Position"
       },
+      "Published": {
+        "properties": {
+          "days": {
+            "type": "integer",
+            "title": "Days"
+          },
+          "scenarios": {
+            "items": {
+              "$ref": "#/components/schemas/ScenarioResult"
+            },
+            "type": "array",
+            "title": "Scenarios"
+          }
+        },
+        "type": "object",
+        "required": [
+          "days",
+          "scenarios"
+        ],
+        "title": "Published"
+      },
       "ReadUpTo": {
         "properties": {
           "id": {
@@ -2685,6 +2904,39 @@
         ],
         "title": "Role"
       },
+      "Scenario": {
+        "type": "string",
+        "enum": [
+          "ordinary_day",
+          "major_accident"
+        ],
+        "title": "Scenario"
+      },
+      "ScenarioResult": {
+        "properties": {
+          "scenario": {
+            "$ref": "#/components/schemas/Scenario"
+          },
+          "incidents": {
+            "type": "integer",
+            "title": "Incidents"
+          },
+          "strategies": {
+            "items": {
+              "$ref": "#/components/schemas/StrategyResult"
+            },
+            "type": "array",
+            "title": "Strategies"
+          }
+        },
+        "type": "object",
+        "required": [
+          "scenario",
+          "incidents",
+          "strategies"
+        ],
+        "title": "ScenarioResult"
+      },
       "SeverityTimes": {
         "properties": {
           "severity": {
@@ -2783,6 +3035,44 @@
         ],
         "title": "SignUp"
       },
+      "SimulatedDay": {
+        "properties": {
+          "scenario": {
+            "$ref": "#/components/schemas/Scenario"
+          },
+          "seed": {
+            "type": "integer",
+            "title": "Seed"
+          },
+          "incidents": {
+            "type": "integer",
+            "title": "Incidents"
+          },
+          "minutes": {
+            "items": {
+              "type": "integer"
+            },
+            "type": "array",
+            "title": "Minutes"
+          },
+          "results": {
+            "items": {
+              "$ref": "#/components/schemas/DayResult"
+            },
+            "type": "array",
+            "title": "Results"
+          }
+        },
+        "type": "object",
+        "required": [
+          "scenario",
+          "seed",
+          "incidents",
+          "minutes",
+          "results"
+        ],
+        "title": "SimulatedDay"
+      },
       "Sos": {
         "properties": {
           "latitude": {
@@ -2874,6 +3164,78 @@
           "complete"
         ],
         "title": "Step"
+      },
+      "StrategyName": {
+        "type": "string",
+        "enum": [
+          "nearest_first",
+          "priority_aware",
+          "batch_optimal"
+        ],
+        "title": "StrategyName"
+      },
+      "StrategyResult": {
+        "properties": {
+          "strategy": {
+            "$ref": "#/components/schemas/StrategyName"
+          },
+          "summary": {
+            "$ref": "#/components/schemas/Summary"
+          },
+          "change": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/Change"
+            },
+            "type": "object",
+            "title": "Change"
+          }
+        },
+        "type": "object",
+        "required": [
+          "strategy",
+          "summary",
+          "change"
+        ],
+        "title": "StrategyResult"
+      },
+      "Summary": {
+        "properties": {
+          "average": {
+            "type": "number",
+            "title": "Average"
+          },
+          "p90": {
+            "type": "number",
+            "title": "P90"
+          },
+          "longest": {
+            "type": "number",
+            "title": "Longest"
+          },
+          "p1_average": {
+            "type": "number",
+            "title": "P1 Average"
+          },
+          "p1_p90": {
+            "type": "number",
+            "title": "P1 P90"
+          },
+          "p1_advanced_in_time": {
+            "type": "number",
+            "title": "P1 Advanced In Time"
+          }
+        },
+        "type": "object",
+        "required": [
+          "average",
+          "p90",
+          "longest",
+          "p1_average",
+          "p1_p90",
+          "p1_advanced_in_time"
+        ],
+        "title": "Summary",
+        "description": "Minutes from the SOS until a unit reaches the patient."
       },
       "Trip": {
         "properties": {

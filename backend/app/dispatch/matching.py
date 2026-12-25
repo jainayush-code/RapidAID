@@ -4,17 +4,22 @@ Plain functions over plain data: no database, no web, no clock. That makes every
 easy to test, and lets the simulator compare strategies later.
 """
 
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
+from itertools import groupby
 from typing import Protocol
+
+import numpy as np
+from scipy.optimize import linear_sum_assignment
 
 from app.fleet.domain import Equipment
 from app.incidents.domain import Severity
 
 AGING_STEP_SECONDS = 600
 P1_ADVANCED_LIMIT_SECONDS = 900
+# Tuned with the city simulator, on other seeds than the published results use.
 EQUIPMENT_PENALTY_SECONDS = 300
-COVERAGE_PENALTY_SECONDS = 180
+COVERAGE_PENALTY_SECONDS = 60
 
 
 @dataclass(frozen=True)
@@ -92,22 +97,19 @@ def explain(
     return reasons
 
 
+def urgency(incident: WaitingIncident) -> int:
+    """Severity, except that P3 and P4 rise one level for every full AGING_STEP_SECONDS
+    waited, but never above P2."""
+    level = int(incident.severity)
+    if level > Severity.P2:
+        steps = int(incident.waited_seconds // AGING_STEP_SECONDS)
+        level = max(Severity.P2, level - steps)
+    return level
+
+
 def queue_order(incidents: Sequence[WaitingIncident]) -> list[WaitingIncident]:
-    """Who gets served first.
-
-    1. Lower severity number first.
-    2. P3 and P4 rise one level for every full AGING_STEP_SECONDS waited, but never above P2.
-    3. At the same level, whoever has waited longest. Then the lower ID.
-    """
-
-    def key(incident: WaitingIncident) -> tuple[int, float, int]:
-        level = int(incident.severity)
-        if level > Severity.P2:
-            steps = int(incident.waited_seconds // AGING_STEP_SECONDS)
-            level = max(Severity.P2, level - steps)
-        return level, -incident.waited_seconds, incident.id
-
-    return sorted(incidents, key=key)
+    """Who gets served first: most urgent, then longest wait, then the lower ID."""
+    return sorted(incidents, key=lambda i: (urgency(i), -i.waited_seconds, i.id))
 
 
 class NearestFirst:
@@ -139,3 +141,55 @@ class PriorityAware:
             return False, cost(incident, candidate), candidate.ambulance_id
 
         return sorted(candidates, key=key)
+
+
+NOT_SUITED = 100_000.0  # more than any travel time, so suitable units are used up first
+IMPOSSIBLE = 1e9
+
+
+class BatchOptimal:
+    """For surges: match a whole queue at once instead of one case after another.
+
+    One urgency level at a time, so no P1 is ever delayed to help several minor cases. Within
+    a level the total cost is the lowest possible.
+
+    With more cases than units, the lowest total alone would always leave out whoever is
+    furthest away. So each second already waited counts like a second of travel saved. When
+    every case gets a unit this changes nothing, because it is the same for all its units.
+    """
+
+    name = "batch_optimal"
+
+    def match(
+        self, incidents: Sequence[WaitingIncident], candidates: Mapping[int, Sequence[Candidate]]
+    ) -> dict[int, Candidate]:
+        """Incident ID to unit. Cases that cannot get one are left out."""
+        chosen: dict[int, Candidate] = {}
+        used: set[int] = set()
+        for _, level in groupby(queue_order(incidents), key=urgency):
+            group = list(level)
+            options = [
+                {c.ambulance_id: c for c in candidates[i.id] if c.ambulance_id not in used}
+                for i in group
+            ]
+            units = sorted(set().union(*options))
+            if not units:
+                continue
+            costs = np.full((len(group), len(units)), IMPOSSIBLE)
+            for row, (incident, suitable) in enumerate(zip(group, options, strict=True)):
+                for column, unit in enumerate(units):
+                    if candidate := suitable.get(unit):
+                        costs[row, column] = self.cost(incident, candidate)
+            rows, columns = linear_sum_assignment(costs)
+            for row, column in zip(rows.tolist(), columns.tolist(), strict=True):
+                if costs[row, column] < IMPOSSIBLE:
+                    chosen[group[row].id] = options[row][units[column]]
+                    used.add(units[column])
+        return chosen
+
+    @staticmethod
+    def cost(incident: WaitingIncident, candidate: Candidate) -> float:
+        if incident.severity == Severity.P1:
+            penalty = 0.0 if suits_p1(candidate) else NOT_SUITED
+            return candidate.travel_seconds + penalty - incident.waited_seconds
+        return cost(incident, candidate) - incident.waited_seconds

@@ -1,0 +1,275 @@
+{
+ "days": 50,
+ "scenarios": [
+  {
+   "scenario": "ordinary_day",
+   "incidents": 7338,
+   "strategies": [
+    {
+     "strategy": "nearest_first",
+     "summary": {
+      "average": 12.24,
+      "p90": 25.14,
+      "longest": 50.98,
+      "p1_average": 12.19,
+      "p1_p90": 23.33,
+      "p1_advanced_in_time": 22.14
+     },
+     "change": {
+      "average": {
+       "mean": 0.0,
+       "low": 0.0,
+       "high": 0.0
+      },
+      "p90": {
+       "mean": 0.0,
+       "low": 0.0,
+       "high": 0.0
+      },
+      "longest": {
+       "mean": 0.0,
+       "low": 0.0,
+       "high": 0.0
+      },
+      "p1_average": {
+       "mean": 0.0,
+       "low": 0.0,
+       "high": 0.0
+      },
+      "p1_p90": {
+       "mean": 0.0,
+       "low": 0.0,
+       "high": 0.0
+      },
+      "p1_advanced_in_time": {
+       "mean": 0.0,
+       "low": 0.0,
+       "high": 0.0
+      }
+     }
+    },
+    {
+     "strategy": "priority_aware",
+     "summary": {
+      "average": 12.52,
+      "p90": 25.79,
+      "longest": 51.66,
+      "p1_average": 13.23,
+      "p1_p90": 23.21,
+      "p1_advanced_in_time": 49.99
+     },
+     "change": {
+      "average": {
+       "mean": 0.28,
+       "low": 0.14,
+       "high": 0.43
+      },
+      "p90": {
+       "mean": 0.66,
+       "low": 0.15,
+       "high": 1.17
+      },
+      "longest": {
+       "mean": 0.68,
+       "low": -1.33,
+       "high": 2.68
+      },
+      "p1_average": {
+       "mean": 1.04,
+       "low": 0.61,
+       "high": 1.47
+      },
+      "p1_p90": {
+       "mean": -0.13,
+       "low": -1.47,
+       "high": 1.22
+      },
+      "p1_advanced_in_time": {
+       "mean": 27.85,
+       "low": 23.68,
+       "high": 32.02
+      }
+     }
+    },
+    {
+     "strategy": "batch_optimal",
+     "summary": {
+      "average": 12.48,
+      "p90": 25.74,
+      "longest": 51.5,
+      "p1_average": 13.25,
+      "p1_p90": 23.16,
+      "p1_advanced_in_time": 50.73
+     },
+     "change": {
+      "average": {
+       "mean": 0.25,
+       "low": 0.11,
+       "high": 0.38
+      },
+      "p90": {
+       "mean": 0.6,
+       "low": 0.12,
+       "high": 1.09
+      },
+      "longest": {
+       "mean": 0.52,
+       "low": -1.5,
+       "high": 2.53
+      },
+      "p1_average": {
+       "mean": 1.05,
+       "low": 0.62,
+       "high": 1.48
+      },
+      "p1_p90": {
+       "mean": -0.17,
+       "low": -1.51,
+       "high": 1.18
+      },
+      "p1_advanced_in_time": {
+       "mean": 28.59,
+       "low": 24.56,
+       "high": 32.61
+      }
+     }
+    }
+   ]
+  },
+  {
+   "scenario": "major_accident",
+   "incidents": 8838,
+   "strategies": [
+    {
+     "strategy": "nearest_first",
+     "summary": {
+      "average": 36.14,
+      "p90": 109.99,
+      "longest": 149.91,
+      "p1_average": 19.87,
+      "p1_p90": 44.32,
+      "p1_advanced_in_time": 16.8
+     },
+     "change": {
+      "average": {
+       "mean": 0.0,
+       "low": 0.0,
+       "high": 0.0
+      },
+      "p90": {
+       "mean": 0.0,
+       "low": 0.0,
+       "high": 0.0
+      },
+      "longest": {
+       "mean": 0.0,
+       "low": 0.0,
+       "high": 0.0
+      },
+      "p1_average": {
+       "mean": 0.0,
+       "low": 0.0,
+       "high": 0.0
+      },
+      "p1_p90": {
+       "mean": 0.0,
+       "low": 0.0,
+       "high": 0.0
+      },
+      "p1_advanced_in_time": {
+       "mean": 0.0,
+       "low": 0.0,
+       "high": 0.0
+      }
+     }
+    },
+    {
+     "strategy": "priority_aware",
+     "summary": {
+      "average": 36.45,
+      "p90": 109.67,
+      "longest": 151.3,
+      "p1_average": 20.85,
+      "p1_p90": 44.36,
+      "p1_advanced_in_time": 36.83
+     },
+     "change": {
+      "average": {
+       "mean": 0.31,
+       "low": 0.12,
+       "high": 0.5
+      },
+      "p90": {
+       "mean": -0.33,
+       "low": -1.18,
+       "high": 0.53
+      },
+      "longest": {
+       "mean": 1.39,
+       "low": 0.08,
+       "high": 2.71
+      },
+      "p1_average": {
+       "mean": 0.97,
+       "low": 0.49,
+       "high": 1.46
+      },
+      "p1_p90": {
+       "mean": 0.05,
+       "low": -1.48,
+       "high": 1.57
+      },
+      "p1_advanced_in_time": {
+       "mean": 20.03,
+       "low": 16.59,
+       "high": 23.46
+      }
+     }
+    },
+    {
+     "strategy": "batch_optimal",
+     "summary": {
+      "average": 34.63,
+      "p90": 105.47,
+      "longest": 152.45,
+      "p1_average": 20.64,
+      "p1_p90": 43.81,
+      "p1_advanced_in_time": 36.92
+     },
+     "change": {
+      "average": {
+       "mean": -1.51,
+       "low": -1.87,
+       "high": -1.15
+      },
+      "p90": {
+       "mean": -4.52,
+       "low": -5.76,
+       "high": -3.29
+      },
+      "longest": {
+       "mean": 2.54,
+       "low": -0.71,
+       "high": 5.8
+      },
+      "p1_average": {
+       "mean": 0.77,
+       "low": 0.19,
+       "high": 1.35
+      },
+      "p1_p90": {
+       "mean": -0.5,
+       "low": -2.16,
+       "high": 1.16
+      },
+      "p1_advanced_in_time": {
+       "mean": 20.12,
+       "low": 16.49,
+       "high": 23.75
+      }
+     }
+    }
+   ]
+  }
+ ]
+}

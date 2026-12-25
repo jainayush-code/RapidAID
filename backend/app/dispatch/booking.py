@@ -5,9 +5,11 @@ one short transaction that locks the incident, then the unit, then the bed, and 
 everything again, because the world may have changed while we were choosing.
 """
 
+import asyncio
+import logging
 import time
-from collections.abc import Sequence
-from dataclasses import asdict
+from collections.abc import Awaitable, Callable, Mapping, Sequence
+from dataclasses import asdict, dataclass, field
 from datetime import UTC, datetime, timedelta
 from enum import Enum, auto
 
@@ -18,7 +20,14 @@ from app.core.config import Settings
 from app.core.live import Live
 from app.core.telemetry import booking_seconds, continue_trace, first_offer_seconds, tracer
 from app.dispatch import repository
-from app.dispatch.matching import Candidate, Strategy, WaitingIncident, explain, why_not
+from app.dispatch.matching import (
+    BatchOptimal,
+    Candidate,
+    Strategy,
+    WaitingIncident,
+    explain,
+    why_not,
+)
 from app.dispatch.models import Assignment, BedHold, DispatchDecision
 from app.dispatch.release import held_bed, lock_incident
 from app.dispatch.travel import TravelTimes
@@ -37,7 +46,10 @@ from app.incidents.domain import (
 )
 from app.incidents.models import Incident
 
+log = logging.getLogger(__name__)
 BED_HOLD = timedelta(minutes=15)
+SURGE_GROUP = 50  # cases matched together in one round
+AT_ONCE = 5  # searches side by side, the size of the connection pool
 NEEDS_BED = (
     TripStatus.OFFERED,
     TripStatus.ACCEPTED,
@@ -51,6 +63,17 @@ class Outcome(Enum):
     NO_UNIT = auto()
     UNITS_TAKEN = auto()  # there were some, but others booked them first
     NOT_WAITING = auto()
+
+
+@dataclass(frozen=True)
+class Choice:
+    """Units to try, best first, and what to write down about them."""
+
+    strategy: str
+    ranked: Sequence[Candidate]
+    considered: Sequence[Candidate]
+    extra_reasons: Sequence[str] = ()
+    notes: Mapping[int, str] = field(default_factory=dict)  # by unit, instead of the usual
 
 
 class Booker:
@@ -71,19 +94,78 @@ class Booker:
     def seen_since(self) -> datetime:
         return datetime.now(UTC) - timedelta(seconds=self.settings.position_max_age_seconds)
 
-    async def find_unit(self, incident_id: int) -> Outcome:
+    async def search(
+        self, incident_id: int, at_least: int = 0
+    ) -> tuple[Incident, list[repository.NearbyUnit]] | None:
         async with self.sessions() as session:
             incident = await session.get(Incident, incident_id)
             if incident is None or incident.status != TripStatus.REQUESTED:
-                return Outcome.NOT_WAITING
+                return None
             waited = (datetime.now(UTC) - incident.waiting_since).total_seconds()
             # After a long wait, ask again the drivers who said no earlier.
             ask_again = waited > self.settings.alert_no_unit_seconds
-            units = await repository.nearby_units(
-                session, incident, self.seen_since(), ask_again=ask_again
+            return incident, await repository.nearby_units(
+                session, incident, self.seen_since(), ask_again, at_least
             )
+
+    async def find_unit(self, incident_id: int) -> Outcome:
+        found = await self.search(incident_id)
+        if found is None:
+            return Outcome.NOT_WAITING
+        incident, units = found
         if not units:
             return Outcome.NO_UNIT
+
+        async def choose() -> Choice:
+            candidates = await self.measure(incident, units)
+            ranked = self.strategy.rank(waiting_now(incident), candidates)
+            return Choice(self.strategy.name, ranked, candidates)
+
+        return await self.traced(incident, choose)
+
+    async def match_queue(self, incident_ids: Sequence[int]) -> int:
+        """Surge mode: choose for all these cases together, then book each one.
+        Returns how many got a unit."""
+        turns = asyncio.Semaphore(AT_ONCE)
+
+        async def look(incident_id: int) -> tuple[Incident, list[Candidate]] | None:
+            async with turns:
+                found = await self.search(incident_id, at_least=len(incident_ids))
+                if found is None or not found[1]:
+                    return None
+                incident, units = found
+                return incident, await self.measure(incident, units)
+
+        # One case that fails must not stop the rest: it is still waiting next time.
+        searches = await asyncio.gather(*map(look, incident_ids), return_exceptions=True)
+        looked = [found for found in searches if found and not isinstance(found, BaseException)]
+        options = {incident.id: candidates for incident, candidates in looked}
+        matched = BatchOptimal().match([waiting_now(i) for i, _ in looked], options)
+        given_away = {unit.ambulance_id: "Sent to another case" for unit in matched.values()}
+
+        async def book(incident: Incident) -> Outcome:
+            chosen = matched[incident.id]
+
+            async def choose() -> Choice:
+                together = f"Surge mode: chosen together with {len(matched) - 1} other case(s)"
+                return Choice(
+                    BatchOptimal.name, [chosen], options[incident.id], [together], given_away
+                )
+
+            async with turns:
+                return await self.traced(incident, choose)
+
+        # Units are already shared out, so these bookings do not compete with each other.
+        results = await asyncio.gather(
+            *(book(incident) for incident, _ in looked if incident.id in matched),
+            return_exceptions=True,
+        )
+        for result in (*searches, *results):
+            if isinstance(result, BaseException):
+                log.error("surge round failed for one case", exc_info=result)
+        return results.count(Outcome.OFFERED)
+
+    async def traced(self, incident: Incident, choose: Callable[[], Awaitable[Choice]]) -> Outcome:
 
         # Started only now: a case that waits an hour must not leave thousands of empty traces.
         with tracer.start_as_current_span(
@@ -91,32 +173,29 @@ class Booker:
         ) as span:
             span.set_attribute("incident.id", incident.id)
             started = time.perf_counter()
-            outcome = await self._choose_and_book(incident, units)
+            outcome = await self._book_choice(incident, await choose())
             span.set_attribute("outcome", outcome.name.lower())
             booking_seconds.record(time.perf_counter() - started, {"outcome": outcome.name.lower()})
         return outcome
 
-    async def _choose_and_book(
+    async def measure(
         self, incident: Incident, units: list[repository.NearbyUnit]
-    ) -> Outcome:
+    ) -> list[Candidate]:
         place = (incident.latitude, incident.longitude)
         with tracer.start_as_current_span("ask for road times"):
             times = await self.travel.to_one([(u.latitude, u.longitude) for u in units], place)
-        candidates = [
+        return [
             Candidate(unit.id, Equipment(unit.equipment), seconds, unit.leaves_area_empty)
             for unit, seconds in zip(units, times, strict=True)
         ]
-        waiting = WaitingIncident(
-            incident.id,
-            Severity(incident.severity),
-            (datetime.now(UTC) - incident.created_at).total_seconds(),
-        )
+
+    async def _book_choice(self, incident: Incident, choice: Choice) -> Outcome:
         with tracer.start_as_current_span("rank hospitals"):
             hospitals = await self.rank_hospitals(incident)
 
         with tracer.start_as_current_span("booking transaction"):
             async with self.sessions() as session:
-                outcome, driver_id = await self._book(session, waiting, candidates, hospitals)
+                outcome, driver_id = await self._book(session, incident.id, choice, hospitals)
                 first = outcome == Outcome.OFFERED and await is_first_offer(session, incident.id)
                 await session.commit()
         if first:
@@ -140,15 +219,15 @@ class Booker:
     async def _book(
         self,
         session: AsyncSession,
-        waiting: WaitingIncident,
-        candidates: Sequence[Candidate],
+        incident_id: int,
+        choice: Choice,
         hospitals: Sequence[int],
     ) -> tuple[Outcome, int | None]:
-        incident = await lock_incident(session, waiting.id)
+        incident = await lock_incident(session, incident_id)
         if incident is None or incident.status != TripStatus.REQUESTED:
             return Outcome.NOT_WAITING, None  # cancelled or booked while we were choosing
         taken: set[int] = set()
-        for candidate in self.strategy.rank(waiting, candidates):
+        for candidate in choice.ranked:
             unit = await session.scalar(
                 select(Ambulance)
                 .where(
@@ -175,21 +254,23 @@ class Booker:
         session.add(assignment)
         await session.flush()
 
+        waiting = waiting_now(incident)
+
         def note(other: Candidate) -> str:
             if other.ambulance_id == candidate.ambulance_id:
                 return "Chosen"
             if other.ambulance_id in taken:
                 return "Taken by another case a moment earlier"
-            return why_not(waiting, candidate, other)
+            return choice.notes.get(other.ambulance_id) or why_not(waiting, candidate, other)
 
         session.add(
             DispatchDecision(
                 incident_id=incident.id,
                 ambulance_id=unit.id,
                 assignment_id=assignment.id,
-                strategy=self.strategy.name,
-                reasons=explain(waiting, candidate, candidates),
-                candidates=[asdict(c) | {"note": note(c)} for c in candidates],
+                strategy=choice.strategy,
+                reasons=[*explain(waiting, candidate, choice.considered), *choice.extra_reasons],
+                candidates=[asdict(c) | {"note": note(c)} for c in choice.considered],
             )
         )
         emit(session, incident, EventType.OFFER_CREATED, unit=unit.registration)
@@ -213,6 +294,11 @@ class Booker:
             held = await hold_bed(session, locked, hospitals)
             await session.commit()
             return held
+
+
+def waiting_now(incident: Incident) -> WaitingIncident:
+    waited = (datetime.now(UTC) - incident.created_at).total_seconds()
+    return WaitingIncident(incident.id, Severity(incident.severity), waited)
 
 
 async def is_first_offer(session: AsyncSession, incident_id: int) -> bool:

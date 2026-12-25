@@ -5,6 +5,7 @@ import { ResponseReport } from "../ResponseReport";
 import { SystemStatus } from "../SystemStatus";
 import { Button, Card, Field, Problem, Select } from "../ui";
 import { time } from "../words";
+import { Comparison } from "./Comparison";
 
 const TABS = {
   users: "Users",
@@ -13,21 +14,22 @@ const TABS = {
   "audit-log": "Audit log",
 } as const;
 type ListName = keyof typeof TABS;
-type Tab = ListName | "response-times";
+const REPORTS = { "response-times": "Response times", strategies: "Strategies" } as const;
+type Tab = ListName | keyof typeof REPORTS;
 
 export function Admin() {
   const [tab, setTab] = useState<Tab>("users");
   return (
     <>
       <nav className="flex flex-wrap gap-2" aria-label="Admin sections">
-        {([...Object.keys(TABS), "response-times"] as Tab[]).map((name) => (
+        {(Object.entries({ ...TABS, ...REPORTS }) as [Tab, string][]).map(([name, label]) => (
           <Button
             key={name}
             tone={tab === name ? "main" : "plain"}
             aria-current={tab === name ? "page" : undefined}
             onClick={() => setTab(name)}
           >
-            {name === "response-times" ? "Response times" : TABS[name]}
+            {label}
           </Button>
         ))}
       </nav>
@@ -36,6 +38,7 @@ export function Admin() {
       {tab === "ambulances" && <Ambulances />}
       {tab === "audit-log" && <AuditLog />}
       {tab === "response-times" && <ResponseReport />}
+      {tab === "strategies" && <Comparison />}
       <Card title="System status">
         <SystemStatus />
       </Card>

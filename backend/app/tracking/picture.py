@@ -9,7 +9,7 @@ from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.dispatch.alerts import AlertKind
-from app.dispatch.models import ACTIVE, Alert, Assignment, BedHold, HoldStatus
+from app.dispatch.models import ACTIVE, Alert, Assignment, BedHold, HoldStatus, surge_is_on
 from app.fleet.domain import Equipment, UnitStatus
 from app.fleet.models import Ambulance
 from app.hospitals.models import Hospital
@@ -70,6 +70,7 @@ class LivePicture(BaseModel):
     """What the server sends over /ws/live every second."""
 
     at: datetime
+    surge: bool
     units: list[LiveUnit]
     incidents: list[LiveIncident]
     hospitals: list[LiveHospital]
@@ -88,6 +89,7 @@ class City:
         hospitals = {i.hospital_id for i in own}
         return LivePicture(
             at=self.picture.at,
+            surge=self.picture.surge,
             incidents=own,
             units=[u for u in self.picture.units if u.id in units],
             hospitals=[h for h in self.picture.hospitals if h.id in hospitals],
@@ -148,6 +150,7 @@ async def take(session: AsyncSession, fixes: Mapping[int, Fix], etas: Mapping[in
 
     picture = LivePicture(
         at=now,
+        surge=await surge_is_on(session),
         units=[show_unit(unit) for unit in units],
         incidents=[
             LiveIncident(

@@ -1,4 +1,4 @@
-import type { Decision, Incident, LiveAlert, Sos } from "./api";
+import type { Decision, Incident, LiveAlert, SimulatedDay, Sos, Strategy } from "./api";
 
 export const KIND: Record<Sos["kind"], string> = {
   accident: "Road accident",
@@ -39,4 +39,21 @@ export const OUTCOME: Record<NonNullable<Decision["outcome"]>, string> = {
   failed: "replaced during the trip",
   cancelled: "request was cancelled",
   completed: "completed the trip",
+};
+
+export const STRATEGY: Record<Strategy, string> = {
+  nearest_first: "Nearest first",
+  priority_aware: "Priority aware (normal)",
+  batch_optimal: "Batch matching (surge)",
+};
+
+export const STRATEGY_COLOUR: Record<Strategy, string> = {
+  nearest_first: "var(--color-nearest)",
+  priority_aware: "var(--color-priority)",
+  batch_optimal: "var(--color-batch)",
+};
+
+export const SCENARIO: Record<SimulatedDay["scenario"], string> = {
+  ordinary_day: "Ordinary day",
+  major_accident: "Major accident at 6 pm",
 };

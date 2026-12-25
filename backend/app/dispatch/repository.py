@@ -71,9 +71,14 @@ HOSPITALS = text("""
 
 
 async def nearby_units(
-    session: AsyncSession, incident: Incident, seen_since: datetime, ask_again: bool = False
+    session: AsyncSession,
+    incident: Incident,
+    seen_since: datetime,
+    ask_again: bool = False,
+    at_least: int = 0,
 ) -> list[NearbyUnit]:
-    """`ask_again` includes drivers who said no at least a minute ago."""
+    """`ask_again` includes drivers who said no at least a minute ago. `at_least` widens the
+    search when many cases will share the result."""
     values = {
         "incident_id": incident.id,
         "latitude": incident.latitude,
@@ -82,7 +87,7 @@ async def nearby_units(
         "area": AREA_METRES,
         "ask_again": ask_again,
     }
-    searches = [(False, NEAREST_UNITS)]
+    searches = [(False, max(NEAREST_UNITS, at_least))]
     if incident.severity == Severity.P1:
         # Ten basic units nearby must not hide an advanced one a little further away.
         searches.append((True, NEAREST_ADVANCED))

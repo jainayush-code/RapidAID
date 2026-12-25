@@ -2,8 +2,9 @@ from datetime import datetime
 from enum import StrEnum
 from typing import Any
 
-from sqlalchemy import DateTime, ForeignKey, Text, func
+from sqlalchemy import DateTime, ForeignKey, Text, func, select
 from sqlalchemy.dialects.postgresql import JSONB
+from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.core.db import Base
@@ -68,3 +69,16 @@ class DispatchDecision(Base):
     reasons: Mapped[list[str]] = mapped_column(JSONB)
     candidates: Mapped[list[dict[str, Any]]] = mapped_column(JSONB)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class CityMode(Base):
+    """One row for the whole city. In surge mode the queue is matched as a batch."""
+
+    __tablename__ = "city_mode"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    surge: Mapped[bool]
+    changed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
+async def surge_is_on(session: AsyncSession) -> bool:
+    return bool(await session.scalar(select(CityMode.surge)))

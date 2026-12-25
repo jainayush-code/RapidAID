@@ -6,7 +6,7 @@ table nobody imported fails.
 
 from app.analytics.models import AnalyticsOffset, TripEvent
 from app.audit.models import AuditEntry
-from app.dispatch.models import Alert, Assignment, BedHold, DispatchDecision
+from app.dispatch.models import Alert, Assignment, BedHold, CityMode, DispatchDecision
 from app.events.outbox import OutboxEvent
 from app.fleet.models import Ambulance
 from app.hospitals.models import BedInventory, Hospital
@@ -22,6 +22,7 @@ __all__ = [
     "AuditEntry",
     "BedHold",
     "BedInventory",
+    "CityMode",
     "DispatchDecision",
     "Hospital",
     "Incident",

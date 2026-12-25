@@ -33,9 +33,15 @@ from app.core.telemetry import (
 )
 from app.dispatch import trips
 from app.dispatch.alerts import update_alerts
-from app.dispatch.booking import BED_HOLD, NEEDS_BED, Booker, Outcome
+from app.dispatch.booking import BED_HOLD, NEEDS_BED, SURGE_GROUP, Booker, Outcome
 from app.dispatch.matching import PriorityAware, WaitingIncident, queue_order
-from app.dispatch.models import Assignment, AssignmentStatus, BedHold, HoldStatus
+from app.dispatch.models import (
+    Assignment,
+    AssignmentStatus,
+    BedHold,
+    HoldStatus,
+    surge_is_on,
+)
 from app.dispatch.release import lock_incident, release_bed
 from app.dispatch.travel import TravelTimes
 from app.events.outbox import OutboxEvent
@@ -109,7 +115,15 @@ class Dispatcher:
             )
 
     async def serve_queue(self) -> None:
-        for incident in await self.waiting():
+        waiting = await self.waiting()
+        async with self.sessions() as session:
+            surge = await surge_is_on(session)
+        if surge and len(waiting) > 1:
+            if await self.any_unit_free():
+                offered = await self.booker.match_queue([i.id for i in waiting[:SURGE_GROUP]])
+                log.info("surge round", extra={"fields": {"offered": offered}})
+            return
+        for incident in waiting:
             try:
                 outcome = await self.booker.find_unit(incident.id)
             except Exception:

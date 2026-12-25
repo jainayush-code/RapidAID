@@ -11,12 +11,14 @@ dependencies = [
     "cryptography>=51.0.1",
     "fastapi",
     "httpx2>=2.18.2",
+    "numpy>=2.5.5",
     "opentelemetry-exporter-otlp-proto-http>=1.46.2",
     "opentelemetry-sdk>=1.46.2",
     "pydantic-settings",
     "pydantic[email]>=2.14.4",
     "pyjwt>=2.15.1",
     "redis",
+    "scipy>=1.18.1",
     "sqlalchemy[asyncio]",
     "uvicorn[standard]",
 ]
@@ -26,6 +28,7 @@ dev = [
  "mypy",
  "pytest",
  "ruff",
+ "scipy-stubs>=1.18.1.3",
  "testcontainers",
 ]
 

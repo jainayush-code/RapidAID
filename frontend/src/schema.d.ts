@@ -309,6 +309,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/city/mode": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Change Mode
+         * @description Surge mode matches the whole queue together. It applies from the next round.
+         */
+        put: operations["change_mode_api_v1_city_mode_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/alerts/{alert_id}/acknowledge": {
         parameters: {
             query?: never;
@@ -495,6 +515,43 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/simulations/day": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Simulate Day */
+        get: operations["simulate_day_api_v1_simulations_day_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/simulations/published": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Published
+         * @description All strategies over 50 days, from the file that app.simulation.compare writes.
+         */
+        get: operations["published_api_v1_simulations_published_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/admin/users": {
         parameters: {
             query?: never;
@@ -641,6 +698,18 @@ export interface components {
             /** Available */
             available: number;
         };
+        /**
+         * Change
+         * @description Difference from nearest-first on the same day, with a 95% confidence interval.
+         */
+        Change: {
+            /** Mean */
+            mean: number;
+            /** Low */
+            low: number;
+            /** High */
+            high: number;
+        };
         /** Considered */
         Considered: {
             /** Unit */
@@ -650,6 +719,13 @@ export interface components {
             travel_seconds: number;
             /** Note */
             note: string;
+        };
+        /** DayResult */
+        DayResult: {
+            strategy: components["schemas"]["StrategyName"];
+            summary: components["schemas"]["Summary"];
+            /** Reached */
+            reached: number[];
         };
         /** DecisionOut */
         DecisionOut: {
@@ -830,6 +906,8 @@ export interface components {
              * Format: date-time
              */
             at: string;
+            /** Surge */
+            surge: boolean;
             /** Units */
             units: components["schemas"]["LiveUnit"][];
             /** Incidents */
@@ -855,6 +933,11 @@ export interface components {
             seen_seconds_ago: number;
             /** Incident Id */
             incident_id: number | null;
+        };
+        /** Mode */
+        Mode: {
+            /** Surge */
+            surge: boolean;
         };
         /** NewHospital */
         NewHospital: {
@@ -919,6 +1002,13 @@ export interface components {
             /** Longitude */
             longitude: number;
         };
+        /** Published */
+        Published: {
+            /** Days */
+            days: number;
+            /** Scenarios */
+            scenarios: components["schemas"]["ScenarioResult"][];
+        };
         /** ReadUpTo */
         ReadUpTo: {
             /** Id */
@@ -963,6 +1053,19 @@ export interface components {
          * @enum {string}
          */
         Role: "caller" | "driver" | "hospital" | "dispatcher" | "admin";
+        /**
+         * Scenario
+         * @enum {string}
+         */
+        Scenario: "ordinary_day" | "major_accident";
+        /** ScenarioResult */
+        ScenarioResult: {
+            scenario: components["schemas"]["Scenario"];
+            /** Incidents */
+            incidents: number;
+            /** Strategies */
+            strategies: components["schemas"]["StrategyResult"][];
+        };
         /** SeverityTimes */
         SeverityTimes: {
             /** Severity */
@@ -999,6 +1102,18 @@ export interface components {
             /** Password */
             password: string;
         };
+        /** SimulatedDay */
+        SimulatedDay: {
+            scenario: components["schemas"]["Scenario"];
+            /** Seed */
+            seed: number;
+            /** Incidents */
+            incidents: number;
+            /** Minutes */
+            minutes: number[];
+            /** Results */
+            results: components["schemas"]["DayResult"][];
+        };
         /** Sos */
         Sos: {
             /** Latitude */
@@ -1027,6 +1142,38 @@ export interface components {
          * @enum {string}
          */
         Step: "arrive" | "depart" | "complete";
+        /**
+         * StrategyName
+         * @enum {string}
+         */
+        StrategyName: "nearest_first" | "priority_aware" | "batch_optimal";
+        /** StrategyResult */
+        StrategyResult: {
+            strategy: components["schemas"]["StrategyName"];
+            summary: components["schemas"]["Summary"];
+            /** Change */
+            change: {
+                [key: string]: components["schemas"]["Change"];
+            };
+        };
+        /**
+         * Summary
+         * @description Minutes from the SOS until a unit reaches the patient.
+         */
+        Summary: {
+            /** Average */
+            average: number;
+            /** P90 */
+            p90: number;
+            /** Longest */
+            longest: number;
+            /** P1 Average */
+            p1_average: number;
+            /** P1 P90 */
+            p1_p90: number;
+            /** P1 Advanced In Time */
+            p1_advanced_in_time: number;
+        };
         /** Trip */
         Trip: {
             /** Id */
@@ -1646,6 +1793,39 @@ export interface operations {
             };
         };
     };
+    change_mode_api_v1_city_mode_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Mode"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Mode"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     acknowledge_alert_api_v1_alerts__alert_id__acknowledge_post: {
         parameters: {
             query?: never;
@@ -1968,6 +2148,58 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    simulate_day_api_v1_simulations_day_get: {
+        parameters: {
+            query: {
+                scenario: components["schemas"]["Scenario"];
+                seed?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SimulatedDay"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    published_api_v1_simulations_published_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Published"];
                 };
             };
         };

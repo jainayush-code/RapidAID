@@ -21,6 +21,8 @@ jobs:
       - run: uv run ruff check .
       - run: uv run mypy app tests
       - run: uv run pytest
+      - name: Published simulator results still match the code
+        run: uv run python -m app.simulation.compare --check
 
   frontend:
     runs-on: ubuntu-latest

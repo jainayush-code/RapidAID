@@ -14,6 +14,7 @@ import { useLivePicture, useNow } from "../live";
 import { ResponseReport } from "../ResponseReport";
 import { Button, Card, Field, Problem, Severity } from "../ui";
 import { ALERT, KIND, OUTCOME, STATUS, time } from "../words";
+import { Comparison } from "./Comparison";
 
 function clock(from: string, to: string) {
   const seconds = Math.max(0, Math.floor((Date.parse(to) - Date.parse(from)) / 1000));
@@ -21,6 +22,31 @@ function clock(from: string, to: string) {
 }
 
 export function ControlRoom() {
+  const [comparing, setComparing] = useState(false);
+  return (
+    <>
+      <nav className="flex flex-wrap gap-2" aria-label="Control room sections">
+        <Button
+          tone={comparing ? "plain" : "main"}
+          aria-current={comparing ? undefined : "page"}
+          onClick={() => setComparing(false)}
+        >
+          Live city
+        </Button>
+        <Button
+          tone={comparing ? "main" : "plain"}
+          aria-current={comparing ? "page" : undefined}
+          onClick={() => setComparing(true)}
+        >
+          Compare strategies
+        </Button>
+      </nav>
+      {comparing ? <Comparison /> : <LiveCity />}
+    </>
+  );
+}
+
+function LiveCity() {
   const { picture, connected } = useLivePicture();
   const [chosen, setChosen] = useState<number | null>(null);
   if (!picture) return <p role="status">Connecting to the live city…</p>;
@@ -30,6 +56,7 @@ export function ControlRoom() {
   return (
     <>
       <Summary picture={picture} connected={connected} />
+      <Surge picture={picture} />
       <Alerts alerts={picture.alerts} at={picture.at} onOpen={setChosen} />
       <div className="grid items-start gap-5 lg:grid-cols-[17rem_1fr_20rem]">
         <Card title={`Incident queue (${incidents.length})`}>
@@ -98,6 +125,40 @@ function Summary({ picture, connected }: { picture: LivePicture; connected: bool
           {Math.max(1, Math.round((now - received.when) / 1000))} seconds ago. Reconnecting…
         </span>
       )}
+    </section>
+  );
+}
+
+function Surge({ picture }: { picture: LivePicture }) {
+  const change = useMutation({
+    mutationFn: (surge: boolean) => api.put("/city/mode", { surge }),
+  });
+  const waiting = picture.incidents.filter((one) => one.status === "requested").length;
+  const free = picture.units.filter(
+    (unit) => unit.status === "available" && unit.seen_seconds_ago <= 30,
+  ).length;
+  const suggested = !picture.surge && waiting > 1 && waiting > free;
+  return (
+    <section
+      aria-label="Surge mode"
+      className={`flex flex-wrap items-center gap-x-4 gap-y-2 rounded-lg border bg-white px-5 py-3 ${picture.surge || suggested ? "border-warning" : "border-line"}`}
+    >
+      <p className="min-w-0 flex-1">
+        <strong>Surge mode is {picture.surge ? "on" : "off"}.</strong>{" "}
+        {picture.surge
+          ? "All waiting cases are matched together, P1 first."
+          : suggested
+            ? `${waiting} cases are waiting for ${free} free unit(s). Surge mode shares units out better.`
+            : "Cases are served one by one. Turn it on when many wait at once."}
+      </p>
+      <Problem error={change.error} />
+      <Button
+        tone={suggested ? "main" : "plain"}
+        disabled={change.isPending}
+        onClick={() => change.mutate(!picture.surge)}
+      >
+        {picture.surge ? "Turn off surge mode" : "Turn on surge mode"}
+      </Button>
     </section>
   );
 }

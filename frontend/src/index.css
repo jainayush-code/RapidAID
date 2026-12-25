@@ -10,6 +10,10 @@
   --color-critical: #c02626;
   --color-warning: #8a5a00;
   --color-good: #1c7048;
+  /* One fixed colour per dispatch strategy, tested for colour blindness. */
+  --color-nearest: #257de0;
+  --color-priority: #f47230;
+  --color-batch: #00b894;
 }
 
 body {

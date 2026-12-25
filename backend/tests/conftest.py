@@ -97,6 +97,7 @@ async def clean(engine: AsyncEngine) -> None:
                 " trip_events, analytics_offsets CASCADE"
             )
         )
+        await connection.execute(text("UPDATE city_mode SET surge = false"))
 
 
 @pytest.fixture

@@ -21,6 +21,7 @@ from app.hospitals import api as hospitals
 from app.identity import api as identity
 from app.incidents import api as incidents
 from app.notifications import api as notifications
+from app.simulation import api as simulation
 from app.tracking.picture import LivePicture
 
 
@@ -56,6 +57,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         hospitals,
         notifications,
         analytics,
+        simulation,
         admin,
     ):
         v1.include_router(module.router)

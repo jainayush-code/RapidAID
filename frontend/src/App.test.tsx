@@ -90,6 +90,7 @@ const LIVE = {
 };
 const PICTURE = {
   at: "2026-12-25T10:01:05Z",
+  surge: false,
   units: [
     {
       id: 3,
@@ -304,6 +305,66 @@ test("the control room says when it is not live, and recovers by itself", async 
   second.say(PICTURE);
   expect(await screen.findByText("Live")).toBeTruthy();
   expect(screen.queryByText(/The unit broke down/)).toBeNull();
+});
+
+test("surge mode is suggested when cases outnumber free units", async () => {
+  show(<App />, {
+    "POST /auth/refresh": TOKEN,
+    "GET /auth/me": me("dispatcher"),
+    "PUT /city/mode": () => Response.json({ surge: true }),
+  });
+  const socket = await FakeSocket.next(1);
+  socket.say(PICTURE);
+  expect(await screen.findByText(/served one by one/)).toBeTruthy();
+  const waiting = [8, 9].map((id) => ({ ...LIVE, id, status: "requested", unit_id: null }));
+  socket.say({ ...PICTURE, incidents: waiting });
+  expect(await screen.findByText(/2 cases are waiting for 0 free unit/)).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "Turn on surge mode" }));
+  await waitFor(() => expect(calls.some((c) => c.route === "PUT /city/mode")).toBe(true));
+  expect(JSON.parse(String(calls.find((c) => c.route === "PUT /city/mode")?.init.body))).toEqual({
+    surge: true,
+  });
+  // The switch shows what the city is really doing, not what was asked for.
+  expect(screen.getByText("Surge mode is off.")).toBeTruthy();
+  socket.say({ ...PICTURE, surge: true });
+  expect(await screen.findByText("Surge mode is on.")).toBeTruthy();
+});
+
+test("two strategies are compared on the same day", async () => {
+  const summary = {
+    average: 12,
+    p90: 25,
+    longest: 50,
+    p1_average: 11,
+    p1_p90: 20,
+    p1_advanced_in_time: 40,
+  };
+  const names = ["nearest_first", "priority_aware", "batch_optimal"];
+  let seeds: string[] = [];
+  show(<App />, {
+    "POST /auth/refresh": TOKEN,
+    "GET /auth/me": me("dispatcher"),
+    "GET /simulations/day": () => {
+      seeds = [...seeds, "played"];
+      return Response.json({
+        scenario: "major_accident",
+        seed: seeds.length,
+        incidents: 160,
+        minutes: [0, 10, 20, 30],
+        results: names.map((strategy, n) => ({
+          strategy,
+          summary: { ...summary, average: 12 + n },
+          reached: [0, 40, 70, 90],
+        })),
+      });
+    },
+  });
+  fireEvent.click(await screen.findByRole("button", { name: "Compare strategies" }));
+  expect(await screen.findByText("12.0 min")).toBeTruthy();
+  expect(screen.getByText("14.0 min")).toBeTruthy();
+  expect(screen.queryByText("13.0 min")).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "Play another day" }));
+  expect(await screen.findByText(/Day 2: 160 patients/)).toBeTruthy();
 });
 
 test("an expired live connection signs in again first", async () => {

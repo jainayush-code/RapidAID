@@ -9,7 +9,14 @@ from app.audit.models import record
 from app.core.db import Db
 from app.dispatch import trips
 from app.dispatch.alerts import acknowledge
-from app.dispatch.models import ACTIVE, Assignment, AssignmentStatus, BedHold, HoldStatus
+from app.dispatch.models import (
+    ACTIVE,
+    Assignment,
+    AssignmentStatus,
+    BedHold,
+    CityMode,
+    HoldStatus,
+)
 from app.dispatch.models import DispatchDecision as Decision
 from app.fleet.api import Position
 from app.fleet.domain import Equipment
@@ -169,6 +176,21 @@ async def breakdown(
     record(session, user.id, "unit.broke_down", f"incident {incident.id}")
     await session.commit()
     await request.app.state.live.trip_changed(user.id)
+
+
+class Mode(BaseModel):
+    surge: bool
+
+
+@router.put("/city/mode")
+async def change_mode(body: Mode, user: Dispatcher, session: Db) -> Mode:
+    """Surge mode matches the whole queue together. It applies from the next round."""
+    mode = await session.get_one(CityMode, 1, with_for_update=True)
+    if mode.surge != body.surge:
+        mode.surge, mode.changed_at = body.surge, datetime.now(UTC)
+        record(session, user.id, "surge.on" if body.surge else "surge.off", "city")
+    await session.commit()
+    return body
 
 
 @router.post("/alerts/{alert_id}/acknowledge", status_code=204)
